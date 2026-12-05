@@ -1,0 +1,164 @@
+[
+	{
+		"baseRefName": "main",
+		"changedFiles": 2,
+		"closingIssuesReferences": [
+			{
+				"id": "I_demo10",
+				"number": 10,
+				"repository": {
+					"id": "R_demo",
+					"name": "demo",
+					"owner": { "id": "U_example", "login": "example" }
+				},
+				"url": "https://github.com/example/demo/issues/10"
+			},
+			{
+				"id": "I_lib5",
+				"number": 5,
+				"repository": {
+					"id": "R_lib",
+					"name": "lib",
+					"owner": { "id": "U_other", "login": "other" }
+				},
+				"url": "https://github.com/other/lib/issues/5"
+			}
+		],
+		"commits": [
+			{
+				"authoredDate": "2026-10-02T09:00:00Z",
+				"authors": [
+					{
+						"email": "dev@example.com",
+						"id": "U_dev",
+						"login": "dev",
+						"name": "Dev"
+					}
+				],
+				"committedDate": "2026-10-02T09:00:00Z",
+				"messageBody": "",
+				"messageHeadline": "Add the firewall role",
+				"oid": "1111111111111111111111111111111111111111"
+			},
+			{
+				"authoredDate": "2026-10-02T10:00:00Z",
+				"authors": [
+					{
+						"email": "dev@example.com",
+						"id": "U_dev",
+						"login": "dev",
+						"name": "Dev"
+					}
+				],
+				"committedDate": "2026-10-02T10:00:00Z",
+				"messageBody": "",
+				"messageHeadline": "Test the firewall role",
+				"oid": "2222222222222222222222222222222222222222"
+			}
+		],
+		"createdAt": "2026-10-02T11:00:00Z",
+		"files": [
+			{
+				"additions": 40,
+				"changeType": "ADDED",
+				"deletions": 0,
+				"path": "roles/firewall/tasks/main.yml"
+			},
+			{
+				"additions": 12,
+				"changeType": "MODIFIED",
+				"deletions": 3,
+				"path": "tests/firewall_test.py"
+			}
+		],
+		"headRefName": "firewall",
+		"mergedAt": "2026-10-03T08:00:00Z",
+		"number": 12,
+		"state": "MERGED",
+		"title": "Add a firewall role",
+		"updatedAt": "2026-10-03T08:00:05Z",
+		"url": "https://github.com/example/demo/pull/12"
+	},
+	{
+		"baseRefName": "main",
+		"changedFiles": 1,
+		"closingIssuesReferences": [],
+		"commits": [
+			{
+				"authoredDate": "2026-10-04T09:00:00Z",
+				"authors": [
+					{
+						"email": "dev@example.com",
+						"id": "U_dev",
+						"login": "dev",
+						"name": "Dev"
+					}
+				],
+				"committedDate": "2026-10-04T09:00:00Z",
+				"messageBody": "",
+				"messageHeadline": "Try a smaller image",
+				"oid": "3333333333333333333333333333333333333333"
+			}
+		],
+		"createdAt": "2026-10-04T09:30:00Z",
+		"files": [
+			{
+				"additions": 1,
+				"changeType": "MODIFIED",
+				"deletions": 1,
+				"path": "Dockerfile"
+			}
+		],
+		"headRefName": "smaller-image",
+		"mergedAt": null,
+		"number": 13,
+		"state": "CLOSED",
+		"title": "Try a smaller base image",
+		"updatedAt": "2026-10-05T12:00:00Z",
+		"url": "https://github.com/example/demo/pull/13"
+	},
+	{
+		"baseRefName": "main",
+		"changedFiles": 3,
+		"closingIssuesReferences": [],
+		"commits": [
+			{
+				"authoredDate": "2026-10-06T09:00:00Z",
+				"authors": [
+					{
+						"email": "dev@example.com",
+						"id": "U_dev",
+						"login": "dev",
+						"name": "Dev"
+					}
+				],
+				"committedDate": "2026-10-06T09:00:00Z",
+				"messageBody": "",
+				"messageHeadline": "Move the docs under guide/",
+				"oid": "4444444444444444444444444444444444444444"
+			}
+		],
+		"createdAt": "2026-10-06T09:30:00Z",
+		"files": [
+			{
+				"additions": 5,
+				"changeType": "RENAMED",
+				"deletions": 0,
+				"path": "docs/guide/install.md"
+			},
+			{
+				"additions": 5,
+				"changeType": "RENAMED",
+				"deletions": 0,
+				"path": "docs/guide/usage.md"
+			}
+		],
+		"headRefName": "docs-move",
+		"mergedAt": null,
+		"number": 14,
+		"state": "OPEN",
+		"title": "Move the docs under guide/",
+		"updatedAt": "2026-10-06T10:00:00Z",
+		"url": "https://github.com/example/demo/pull/14"
+	}
+]
