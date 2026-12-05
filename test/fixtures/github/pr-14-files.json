@@ -1,0 +1,32 @@
+[
+	[
+		{
+			"additions": 5,
+			"changes": 5,
+			"deletions": 0,
+			"filename": "docs/guide/install.md",
+			"previous_filename": "docs/install.md",
+			"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"status": "renamed"
+		},
+		{
+			"additions": 5,
+			"changes": 5,
+			"deletions": 0,
+			"filename": "docs/guide/usage.md",
+			"previous_filename": "docs/usage.md",
+			"sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			"status": "renamed"
+		}
+	],
+	[
+		{
+			"additions": 2,
+			"changes": 2,
+			"deletions": 0,
+			"filename": "mkdocs.yml",
+			"sha": "cccccccccccccccccccccccccccccccccccccccc",
+			"status": "modified"
+		}
+	]
+]
