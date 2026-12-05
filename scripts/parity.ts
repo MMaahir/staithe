@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { RepoRoot } from "../src/domain/events.ts";
+import type { Adapter } from "../src/adapters/adapter.ts";
+import { RepoRoot, Source } from "../src/domain/events.ts";
 import { defaultIndexPath, openStore } from "../src/index/store.ts";
 
 const Baseline = z.object({
@@ -10,13 +11,29 @@ const Baseline = z.object({
 	counts: z.record(z.string(), z.record(z.string(), z.number())),
 });
 
+function hasCreateAdapter(
+	module: unknown,
+): module is { createAdapter: () => Adapter } {
+	return (
+		typeof module === "object" &&
+		module !== null &&
+		"createAdapter" in module &&
+		typeof module.createAdapter === "function"
+	);
+}
+
 const { positionals, values } = parseArgs({
 	allowPositionals: true,
-	options: { index: { type: "string", default: defaultIndexPath() } },
+	options: {
+		index: { type: "string", default: defaultIndexPath() },
+		ingest: { type: "string", multiple: true, default: [] },
+	},
 });
 const [repoArg] = positionals;
 if (repoArg === undefined) {
-	process.stderr.write("Usage: pnpm parity <repo> [--index <file>]\n");
+	process.stderr.write(
+		"Usage: pnpm parity <repo> [--index <file>] [--ingest <source>]...\n",
+	);
 	process.exit(2);
 }
 const repo = RepoRoot.parse(path.resolve(repoArg));
@@ -29,6 +46,27 @@ const baseline = fs.existsSync(baselineFile)
 	: null;
 
 using store = openStore({ file: values.index });
+for (const source of values.ingest.map((s) => Source.parse(s))) {
+	const module: unknown = await import(`../src/adapters/${source}.ts`);
+	if (!hasCreateAdapter(module))
+		throw new Error(`src/adapters/${source}.ts must export createAdapter()`);
+	const adapter = module.createAdapter();
+	const started = performance.now();
+	const result = await adapter.read({
+		repo,
+		cursor: store.cursor({ repo, source }),
+	});
+	const written = store.write(
+		result.events,
+		result.cursor === null
+			? {}
+			: { cursor: { repo, source, value: result.cursor } },
+	);
+	const ms = Math.round(performance.now() - started);
+	process.stdout.write(
+		`ingested ${source} in ${ms} ms: ${JSON.stringify({ ...written, skipped: result.skipped })}\n`,
+	);
+}
 const indexed = new Map(
 	store.counts({ repo }).map((row) => [`${row.source}/${row.kind}`, row.count]),
 );
