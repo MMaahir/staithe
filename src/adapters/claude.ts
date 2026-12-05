@@ -187,7 +187,11 @@ export function createAdapter({
 		const [, folder] = path.relative(projectsDir, absPath).split(path.sep);
 		if (isUnder(projectsDir, absPath) && folder === "memory") return "memory";
 		if (isUnder(plansDir, absPath)) return "plan";
-		if (/plan.*\.md$/i.test(path.basename(absPath))) return "plan";
+		if (
+			/(^|[-_.])plans?([-_.]|$)/i.test(path.basename(absPath, ".md")) &&
+			absPath.endsWith(".md")
+		)
+			return "plan";
 		if (scratchDirs.some((dir) => isUnder(dir, absPath))) return "scratch";
 		return "other";
 	}

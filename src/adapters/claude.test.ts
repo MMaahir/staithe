@@ -157,7 +157,7 @@ test("classifies edits outside the repo by role", async () => {
 		["toolu_tmp", "scratch", "/tmp/probe.sh"],
 		["toolu_private_tmp", "scratch", "/private/tmp/probe.sh"],
 		["toolu_var_folders", "scratch", "/var/folders/xy/T/out.txt"],
-		["toolu_other", "other", "/home/dev/.config/demo.toml"],
+		["toolu_other", "other", "/home/dev/notes/explanation.md"],
 	]);
 });
 
