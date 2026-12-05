@@ -4,7 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { copyClaudeFixture } from "../../test/claude-fixture.ts";
 import { RepoRoot, type SourceEvent } from "../domain/events.ts";
+import { openStore } from "../index/store.ts";
+import { createAdapter as createClaudeAdapter } from "./claude.ts";
 import { createAdapter, T3SchemaError } from "./t3.ts";
 
 const repo = RepoRoot.parse("/work/demo");
@@ -168,4 +171,48 @@ test("reads nothing when t3code is not installed", async () => {
 		cursor: null,
 		skipped: 0,
 	});
+});
+
+test("a t3code thread and a Claude Code session that share a tool call id merge into one session with one copy of that edit", async () => {
+	const { projectsDir } = copyClaudeFixture();
+	using store = openStore({ file: ":memory:" });
+	for (const adapter of [
+		createClaudeAdapter({ projectsDir }),
+		setup().adapter,
+	]) {
+		store.write((await adapter.read({ repo, cursor: null })).events);
+	}
+
+	const merged = store
+		.mergedSessions({ repo })
+		.find((s) => s.members.length > 1);
+	assert.deepEqual(merged, {
+		ref: ref("thread-firewall"),
+		members: [
+			ref("thread-firewall"),
+			{ source: "claude", nativeId: "session-one" },
+		],
+		at: "2026-11-20T08:59:00.000Z",
+		title: "Lock down the sandbox network",
+		branch: "firewall",
+	});
+	assert.equal(store.mergedSessions({ repo }).length, 3);
+
+	const edits = store.uniqueEdits({ repo });
+	const shared = edits.filter((e) => e.ref.nativeId === "toolu_edit");
+	assert.deepEqual(
+		shared.map((e) => [e.ref.source, e.session.nativeId]),
+		[["t3", "thread-firewall"]],
+	);
+	// An edit only Claude Code saw is filed under the merged session too.
+	assert.deepEqual(
+		edits.find((e) => e.ref.nativeId === "toolu_write")?.session,
+		ref("thread-firewall"),
+	);
+
+	// The raw events from both sources stay in the index.
+	const raw = store
+		.events({ repo, kind: "edit" })
+		.filter((e) => e.ref.nativeId === "toolu_edit");
+	assert.deepEqual(raw.map((e) => e.ref.source).sort(), ["claude", "t3"]);
 });

@@ -128,5 +128,8 @@ test("an index from a newer Staithe is refused", () => {
 	const raw = new DatabaseSync(file);
 	raw.exec(`PRAGMA user_version = ${migrations.length + 1}`);
 	raw.close();
-	assert.throws(() => openStore({ file }), /schema version 2/);
+	assert.throws(
+		() => openStore({ file }),
+		new RegExp(`schema version ${migrations.length + 1},`),
+	);
 });

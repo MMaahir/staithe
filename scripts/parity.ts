@@ -85,7 +85,21 @@ const rows = [...keys].sort().map((key) => {
 		String(baseline?.counts[source]?.[kind] ?? "-"),
 	];
 });
-const table = [["source/kind", "index", "baseline"], ...rows];
+// After merging sessions that share tool call ids and counting each shared
+// edit once. The prototype did not merge, so its session baseline is the sum.
+const baselineSessions = Object.values(baseline?.counts ?? {}).reduce(
+	(sum, kinds) => sum + (kinds.session ?? 0),
+	0,
+);
+const merged = [
+	[
+		"merged/session",
+		String(store.mergedSessions({ repo }).length),
+		baseline === null ? "-" : String(baselineSessions),
+	],
+	["merged/edit", String(store.uniqueEdits({ repo }).length), "-"],
+];
+const table = [["source/kind", "index", "baseline"], ...rows, ...merged];
 const widths =
 	table[0]?.map((_, i) =>
 		Math.max(...table.map((row) => row[i]?.length ?? 0)),
