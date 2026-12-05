@@ -69,84 +69,20 @@ Shape 1 gives each piece of state one owner. The harnesses own raw history. Git 
 
 ```text
 staithe (one local process, started in a repo)
-├─ adapters/    t3.ts  claude.ts  codex.ts  git.ts   read-only, one file per source format
+├─ adapters/    t3.ts  claude.ts  codex.ts  git.ts  github.ts   read-only, one file per source
 ├─ index/       SQLite: events keyed (source, nativeId), session aliases, views
 ├─ map/         parse staithe.map.yaml, resolve path → component at read time, list unmapped paths, run inference
-├─ tickets/     GitHub issues and PRs through `gh`, linked to sessions
 ├─ server/      HTTP JSON API + static UI on localhost
-└─ ui/          the direction you pick
+└─ ui/          map home screen, PR drilldown, history tab
 ```
 
-The core types, with external data parsed once at the adapter boundary:
-
-```ts
-type Source = "t3" | "claude" | "codex" | "git";
-type NativeRef = { source: Source; nativeId: string };
-type RepoPath = string & { readonly __brand: "RepoPath" }; // relative to the repo root
-type Iso = string & { readonly __brand: "Iso" };
-
-// The only thing an adapter emits. (source, nativeId) makes re-ingest idempotent.
-type SourceEvent =
-	| {
-			kind: "session";
-			ref: NativeRef;
-			aliases: NativeRef[];
-			title: string | null;
-			startedAt: Iso;
-	  }
-	| {
-			kind: "prompt";
-			ref: NativeRef;
-			session: NativeRef;
-			at: Iso;
-			text: string;
-	  }
-	| {
-			kind: "edit";
-			ref: NativeRef;
-			session: NativeRef;
-			prompt: NativeRef | null;
-			at: Iso;
-			target: EditTarget;
-			diff: string | null;
-	  }
-	| {
-			kind: "commit";
-			sha: string;
-			at: Iso;
-			subject: string;
-			paths: RepoPath[];
-	  };
-
-type EditTarget =
-	| { kind: "repo"; path: RepoPath }
-	| {
-			kind: "outside";
-			absPath: string;
-			role: "plan" | "memory" | "scratch" | "other";
-	  };
-
-interface Adapter {
-	source: Source;
-	read(repoRoot: string, since: Cursor | null): AsyncIterable<SourceEvent>;
-}
-
-interface SystemMap {
-	components: {
-		id: ComponentId;
-		label: string;
-		layer: string;
-		globs: string[];
-	}[];
-	edges: { from: ComponentId; to: ComponentId; label?: string }[];
-}
-```
+The event schema lives in [`src/domain/events.ts`](../../src/domain/events.ts). Adapters parse external data into these events once, at their boundary. The index in [`src/index/store.ts`](../../src/index/store.ts) stores each event under its repo, kind, and `(source, nativeId)` key, so writing the same event twice changes nothing. The six kinds are `session`, `prompt`, `edit`, `commit`, `pull_request`, and `issue`.
 
 The UI needs one main query: the change sets (PRs, branches with no PR, and direct commits) in a time window, each with the components it touched. A second query returns one change set's sessions, prompts, and diffs.
 
 ## Stack
 
-Use TypeScript on Node 22 or later, with the built-in `node:sqlite` module that the prototype already uses. One CLI command serves the UI on localhost, the same way t3code does.
+Use TypeScript on Node 24 or later, which runs `.ts` files directly, with the built-in `node:sqlite` module that the prototype already uses. One CLI command serves the UI on localhost, the same way t3code does.
 
 Do not commit to a desktop shell yet. A web UI served by a local process can be wrapped in Electron later without code changes. Tauri needs a Rust toolchain, which this machine does not have, and Tauri would also need a Node sidecar for `node:sqlite`. A hosted web app is ruled out by finding 1.
 
