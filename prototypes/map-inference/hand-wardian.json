@@ -1,0 +1,148 @@
+{
+  "components": [
+    {
+      "id": "cli",
+      "label": "wardian CLI",
+      "layer": "app",
+      "globs": [
+        "src/**",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
+      "id": "lima",
+      "label": "VM definition (Lima)",
+      "layer": "infra",
+      "globs": [
+        "lima/**"
+      ]
+    },
+    {
+      "id": "provision",
+      "label": "Provisioning playbook",
+      "layer": "infra",
+      "globs": [
+        "ansible/playbook.yml",
+        "ansible/ansible.cfg"
+      ]
+    },
+    {
+      "id": "net",
+      "label": "Network isolation",
+      "layer": "sandbox",
+      "globs": [
+        "ansible/roles/{nftables,resolver}/**"
+      ]
+    },
+    {
+      "id": "access",
+      "label": "Agent identity & access",
+      "layer": "sandbox",
+      "globs": [
+        "ansible/roles/{agent_user,agent_ssh,claude_token}/**"
+      ]
+    },
+    {
+      "id": "tools",
+      "label": "Agent tooling",
+      "layer": "sandbox",
+      "globs": [
+        "ansible/roles/{agent_clis,project_repo,sandbox_environment}/**"
+      ]
+    },
+    {
+      "id": "os",
+      "label": "OS packages & updates",
+      "layer": "sandbox",
+      "globs": [
+        "ansible/roles/{wardian_apt,apt_upgrade,unwanted_packages}/**"
+      ]
+    },
+    {
+      "id": "tests",
+      "label": "Isolation tests",
+      "layer": "quality",
+      "globs": [
+        "tests/**",
+        "ansible/roles/control_tests/**"
+      ]
+    },
+    {
+      "id": "forge",
+      "label": "GitHub & CI config",
+      "layer": "quality",
+      "globs": [
+        "terraform/**",
+        ".github/**",
+        ".circleci/**"
+      ]
+    },
+    {
+      "id": "docs",
+      "label": "Docs & threat model",
+      "layer": "docs",
+      "globs": [
+        "docs/**",
+        "README.md",
+        "AGENTS.md",
+        "CLAUDE.md"
+      ]
+    },
+    {
+      "id": "spike",
+      "label": "Spikes",
+      "layer": "docs",
+      "globs": [
+        "spike/**"
+      ]
+    }
+  ],
+  "edges": [
+    [
+      "cli",
+      "lima",
+      "creates VM"
+    ],
+    [
+      "lima",
+      "provision",
+      "boots, then runs"
+    ],
+    [
+      "provision",
+      "net",
+      ""
+    ],
+    [
+      "provision",
+      "access",
+      ""
+    ],
+    [
+      "provision",
+      "tools",
+      ""
+    ],
+    [
+      "provision",
+      "os",
+      ""
+    ],
+    [
+      "tests",
+      "cli",
+      "drives"
+    ],
+    [
+      "tests",
+      "net",
+      "probes"
+    ],
+    [
+      "forge",
+      "tests",
+      "runs in CI"
+    ]
+  ]
+}
