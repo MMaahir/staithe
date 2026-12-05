@@ -18,6 +18,15 @@ export const migrations: readonly string[] = [
 		value TEXT NOT NULL,
 		PRIMARY KEY (repo, source)
 	) STRICT, WITHOUT ROWID;`,
+	`CREATE INDEX events_by_repo_kind_native_id ON events (repo, kind, native_id);
+	CREATE TABLE session_aliases (
+		repo TEXT NOT NULL,
+		source TEXT NOT NULL,
+		native_id TEXT NOT NULL,
+		canonical_source TEXT NOT NULL,
+		canonical_native_id TEXT NOT NULL,
+		PRIMARY KEY (repo, source, native_id)
+	) STRICT, WITHOUT ROWID;`,
 ];
 
 export class IndexTooNewError extends Error {
