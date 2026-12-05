@@ -17,19 +17,19 @@ node ingest.mjs ~/Developer/wardian wardian.map.json data.json
 open index.html
 ```
 
-| Source | Where it lives | What it records for wardian |
-| --- | --- | --- |
-| t3code | `~/.t3/userdata/statev2.sqlite` | 254 threads, 678 prompts, 297 `file_change` items with path and diff |
-| Claude Code | `~/.claude/projects/<slug>/*.jsonl` | 89 sessions, 443 prompts, 231 `Edit` or `Write` tool calls, 103 MB |
-| Codex | `~/.codex/sessions/**/*.jsonl` | 24 sessions, 29 prompts, 0 structured file edits |
-| git | the repo | 95 commits on branches, remotes, and tags, plus 880 `refs/t3/*` checkpoint refs |
+| Source      | Where it lives                      | What it records for wardian                                                     |
+| ----------- | ----------------------------------- | ------------------------------------------------------------------------------- |
+| t3code      | `~/.t3/userdata/statev2.sqlite`     | 254 threads, 678 prompts, 297 `file_change` items with path and diff            |
+| Claude Code | `~/.claude/projects/<slug>/*.jsonl` | 89 sessions, 443 prompts, 231 `Edit` or `Write` tool calls, 103 MB              |
+| Codex       | `~/.codex/sessions/**/*.jsonl`      | 24 sessions, 29 prompts, 0 structured file edits                                |
+| git         | the repo                            | 95 commits on branches, remotes, and tags, plus 880 `refs/t3/*` checkpoint refs |
 
 These are the findings that shape the design:
 
 1. **All the data is on the local disk.** A hosted web app cannot read it. A local process must run.
 2. **Ingesting everything is fast.** One full pass over all four sources took 1.3 s (measured once, on one repo). A push pipeline is not needed for freshness. Rescanning on file change is enough.
 3. **The sources overlap.** t3code drives Claude Code, so 121 of 177 in-repo edits appear in both. The tool call id (`toolu_…`) is the same in both records. Each event needs a stable key of the form `(source, nativeId)`, and sessions need an alias table to merge them.
-4. **Agent records miss changes.** Git changed 74 paths. Agent edit records cover 50 of them. The other 24 came from shell commands (464 `Bash` calls look like writes), from Codex, or from a person. Git is the source of truth for *what* changed. Agent records explain *why*.
+4. **Agent records miss changes.** Git changed 74 paths. Agent edit records cover 50 of them. The other 24 came from shell commands (464 `Bash` calls look like writes), from Codex, or from a person. Git is the source of truth for _what_ changed. Agent records explain _why_.
 5. **Agents also write outside the repo.** 230 edits went to plans (`~/.beginner-mode/…`), memory (`~/.claude/projects/…/memory`), and scratch folders. That is context you want to see, so Staithe keeps it as a separate kind of edit and does not drop it.
 6. **A declared map beats a directory map.** A hand-written map of 11 components covered 63 of 67 tracked files and has edges. Grouping by directory gave 20 buckets with no edges, including roles that no longer exist.
 7. **t3code's schema is internal and moves.** `state.sqlite` (`projection_turns`) stopped updating on 16 Oct. The current store is `statev2.sqlite` (`orchestration_v2_*`), with different tables. Each adapter must stay small and isolated so that one schema change breaks one file.
@@ -38,11 +38,11 @@ These are the findings that shape the design:
 
 All three use the same data. Run the prototype, open `prototypes/overview/index.html`, and switch with the buttons at the top. Screenshots are not committed because they show real prompts.
 
-| | A. Map first | B. Session feed | C. Component lanes |
-| --- | --- | --- | --- |
-| Home screen | The system map, coloured by edit count in a time window, with a day histogram | Sessions newest first, each with a map thumbnail lit where it edited | One row per component, one dot per edit on a time axis |
-| Answers best | "What part of the system is moving?" | "What did my agents do today?" | "When did each part change, and in which bursts?" |
-| Weak at | Order of events | The system as a whole | Seeing the system's structure |
+|              | A. Map first                                                                  | B. Session feed                                                      | C. Component lanes                                     |
+| ------------ | ----------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------ |
+| Home screen  | The system map, coloured by edit count in a time window, with a day histogram | Sessions newest first, each with a map thumbnail lit where it edited | One row per component, one dot per edit on a time axis |
+| Answers best | "What part of the system is moving?"                                          | "What did my agents do today?"                                       | "When did each part change, and in which bursts?"      |
+| Weak at      | Order of events                                                               | The system as a whole                                                | Seeing the system's structure                          |
 
 My recommendation is A as the home screen, with C as its history tab and B as the drilldown when you open a session. A matches the stated goal (an overview first, detail on demand). C answers the "changes over time" part better than A's histogram.
 
@@ -87,14 +87,44 @@ type Iso = string & { readonly __brand: "Iso" };
 
 // The only thing an adapter emits. (source, nativeId) makes re-ingest idempotent.
 type SourceEvent =
-	| { kind: "session"; ref: NativeRef; aliases: NativeRef[]; title: string | null; startedAt: Iso }
-	| { kind: "prompt"; ref: NativeRef; session: NativeRef; at: Iso; text: string }
-	| { kind: "edit"; ref: NativeRef; session: NativeRef; prompt: NativeRef | null; at: Iso; target: EditTarget; diff: string | null }
-	| { kind: "commit"; sha: string; at: Iso; subject: string; paths: RepoPath[] };
+	| {
+			kind: "session";
+			ref: NativeRef;
+			aliases: NativeRef[];
+			title: string | null;
+			startedAt: Iso;
+	  }
+	| {
+			kind: "prompt";
+			ref: NativeRef;
+			session: NativeRef;
+			at: Iso;
+			text: string;
+	  }
+	| {
+			kind: "edit";
+			ref: NativeRef;
+			session: NativeRef;
+			prompt: NativeRef | null;
+			at: Iso;
+			target: EditTarget;
+			diff: string | null;
+	  }
+	| {
+			kind: "commit";
+			sha: string;
+			at: Iso;
+			subject: string;
+			paths: RepoPath[];
+	  };
 
 type EditTarget =
 	| { kind: "repo"; path: RepoPath }
-	| { kind: "outside"; absPath: string; role: "plan" | "memory" | "scratch" | "other" };
+	| {
+			kind: "outside";
+			absPath: string;
+			role: "plan" | "memory" | "scratch" | "other";
+	  };
 
 interface Adapter {
 	source: Source;
@@ -102,7 +132,12 @@ interface Adapter {
 }
 
 interface SystemMap {
-	components: { id: ComponentId; label: string; layer: string; globs: string[] }[];
+	components: {
+		id: ComponentId;
+		label: string;
+		layer: string;
+		globs: string[];
+	}[];
 	edges: { from: ComponentId; to: ComponentId; label?: string }[];
 }
 ```
@@ -127,12 +162,12 @@ Do not commit to a desktop shell yet. A web UI served by a local process can be 
 
 [`prototypes/map-inference/`](../../prototypes/map-inference/) runs `claude -p` (Opus, high effort, read-only tools) with [`prompt.md`](../../prototypes/map-inference/prompt.md). Then `evaluate.mjs` checks each map against `git ls-files`. To rerun it, run `./run.sh <repo> <name> [previous-map.json]` and then `node evaluate.mjs`.
 
-| Repo | Language | Files | Components | Files left unmatched | Time | Cost |
-| --- | --- | --- | --- | --- | --- | --- |
-| wardian | Python, Ansible | 67 | 12 | 0 | 22 s | $0.47 |
-| sow | Go | 79 | 12 | 0 | 25 s | $0.47 |
-| alternative-tab | Swift | 55 | 11 | 0 | 16 s | $0.42 |
-| a private repo | TypeScript, Next.js | 235 | 9 | 0 | 31 s | $0.52 |
+| Repo            | Language            | Files | Components | Files left unmatched | Time | Cost  |
+| --------------- | ------------------- | ----- | ---------- | -------------------- | ---- | ----- |
+| wardian         | Python, Ansible     | 67    | 12         | 0                    | 22 s | $0.47 |
+| sow             | Go                  | 79    | 12         | 0                    | 25 s | $0.47 |
+| alternative-tab | Swift               | 55    | 11         | 0                    | 16 s | $0.42 |
+| a private repo  | TypeScript, Next.js | 235   | 9          | 0                    | 31 s | $0.52 |
 
 Stability, measured on wardian:
 
