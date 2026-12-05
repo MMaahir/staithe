@@ -27,8 +27,8 @@ function copyFixtures(): string {
 	return dir;
 }
 
-const readAll = (sessionsDir = path.join(fixtures, "sessions")) =>
-	createAdapter({ sessionsDir }).read({ repo: demo, cursor: null });
+const readAll = (codexHome = fixtures) =>
+	createAdapter({ codexHome }).read({ repo: demo, cursor: null });
 
 const ofKind = <K extends EventKind>(
 	events: SourceEvent[],
@@ -36,7 +36,7 @@ const ofKind = <K extends EventKind>(
 ): EventOfKind<K>[] =>
 	events.filter((e): e is EventOfKind<K> => e.kind === kind);
 
-test("reads sessions whose cwd is the repo or inside it", async () => {
+test("reads live and archived sessions whose cwd is the repo or inside it", async () => {
 	const { events } = await readAll();
 	assert.deepEqual(
 		ofKind(events, "session").map(({ ref, at, title, branch }) => ({
@@ -46,7 +46,6 @@ test("reads sessions whose cwd is the repo or inside it", async () => {
 			branch,
 		})),
 		[
-			{ id: OLD, at: "2025-08-14T09:00:00.000Z", title: null, branch: "main" },
 			{
 				id: CURRENT,
 				at: "2026-11-30T10:00:00.000Z",
@@ -54,6 +53,7 @@ test("reads sessions whose cwd is the repo or inside it", async () => {
 				branch: "firewall",
 			},
 			{ id: SUB, at: "2026-12-01T08:00:00.000Z", title: null, branch: null },
+			{ id: OLD, at: "2025-08-14T09:00:00.000Z", title: null, branch: "main" },
 		],
 	);
 });
@@ -67,105 +67,128 @@ test("emits each real user prompt once and skips injected context", async () => 
 			p.text,
 		]),
 		[
-			[OLD, `${OLD}:4`, "Rename the deploy script."],
 			[CURRENT, "msg_c1", "Block traffic to the LAN from the agent container."],
 			[CURRENT, "msg_c2", "Also drop the old iptables role."],
 			[SUB, "msg_s1", "Add a health check route."],
+			[OLD, `${OLD}:4`, "Rename the deploy script."],
 		],
 	);
 });
 
-test("emits edits from apply_patch in exec code, custom tools, and shell calls", async () => {
+test("emits one edit per path of each completed file change", async () => {
 	const { events } = await readAll();
 	assert.deepEqual(
 		ofKind(events, "edit").map((e) => [
 			e.ref.nativeId,
 			e.target,
 			e.prompt?.nativeId ?? null,
+			e.at,
 		]),
 		[
 			[
-				"call_o1:/work/demo/scripts/deploy.sh",
-				{ kind: "repo", path: "scripts/deploy.sh" },
-				`${OLD}:4`,
-			],
-			[
-				"call_o2:/work/demo/docs/release.md",
-				{ kind: "repo", path: "docs/release.md" },
-				`${OLD}:4`,
-			],
-			[
-				"call_c1:/work/demo/ansible/roles/nftables/tasks/main.yml",
+				"exec-c1:/work/demo/ansible/roles/nftables/tasks/main.yml",
 				{ kind: "repo", path: "ansible/roles/nftables/tasks/main.yml" },
 				"msg_c1",
+				"2026-11-30T10:02:01.100Z",
 			],
 			[
-				"call_c1:/work/demo/ansible/roles/nftables/files/lan.nft",
+				"exec-c1:/work/demo/ansible/roles/nftables/files/lan.nft",
 				{ kind: "repo", path: "ansible/roles/nftables/files/lan.nft" },
 				"msg_c1",
+				"2026-11-30T10:02:01.100Z",
 			],
 			[
-				"call_c1:/tmp/scratch/notes.md",
+				"exec-c1:/tmp/scratch/notes.md",
 				{ kind: "outside", absPath: "/tmp/scratch/notes.md", role: "other" },
 				"msg_c1",
+				"2026-11-30T10:02:01.100Z",
 			],
 			[
-				"call_c2:/work/demo/ansible/roles/iptables/tasks/main.yml",
+				"exec-c2:/work/demo/ansible/roles/iptables/tasks/main.yml",
 				{ kind: "repo", path: "ansible/roles/iptables/tasks/main.yml" },
 				"msg_c2",
+				"2026-11-30T10:05:01.000Z",
 			],
 			[
-				"call_c3:/work/demo/ansible/site.yml",
+				"exec-c3:/work/demo/ansible/site.yml",
 				{ kind: "repo", path: "ansible/site.yml" },
 				"msg_c2",
+				"2026-11-30T10:06:01.000Z",
+			],
+			// The exec code computed this file's name, which only the file change records.
+			[
+				"exec-c3:/work/demo/ansible/inventory/hosts.yml",
+				{ kind: "repo", path: "ansible/inventory/hosts.yml" },
+				"msg_c2",
+				"2026-11-30T10:06:01.000Z",
 			],
 			[
-				"call_s1:/work/demo/packages/api/src/health.ts",
+				"exec-s1:/work/demo/packages/api/src/health.ts",
 				{ kind: "repo", path: "packages/api/src/health.ts" },
 				"msg_s1",
+				"2026-12-01T08:02:01.000Z",
+			],
+			[
+				"exec-o1:/work/demo/scripts/release.sh",
+				{ kind: "repo", path: "scripts/release.sh" },
+				`${OLD}:4`,
+				"2025-08-14T09:01:11.000Z",
 			],
 		],
 	);
 });
 
-test("an edit carries its file's hunk with JavaScript escapes resolved", async () => {
+test("an edit's diff shows the lines an add, update, delete, or move changed", async () => {
 	const { events } = await readAll();
 	const diffOf = (nativeId: string) =>
 		ofKind(events, "edit").find((e) => e.ref.nativeId === nativeId)?.diff;
 	assert.equal(
-		diffOf("call_c1:/work/demo/ansible/roles/nftables/files/lan.nft"),
+		diffOf("exec-c1:/work/demo/ansible/roles/nftables/files/lan.nft"),
 		[
-			"*** Add File: /work/demo/ansible/roles/nftables/files/lan.nft",
+			"@@",
 			"+table inet lan {",
 			`+  chain output { ip daddr \${LAN} drop }`,
 			"+}",
 		].join("\n"),
 	);
 	assert.equal(
-		diffOf("call_c2:/work/demo/ansible/roles/iptables/tasks/main.yml"),
-		"*** Delete File: ansible/roles/iptables/tasks/main.yml",
+		diffOf("exec-c1:/work/demo/ansible/roles/nftables/tasks/main.yml"),
+		"@@ -1,1 +1,2 @@\n - name: load rules\n+  notify: reload nftables\n",
 	);
 	assert.equal(
-		diffOf("call_o1:/work/demo/scripts/deploy.sh"),
+		diffOf("exec-c2:/work/demo/ansible/roles/iptables/tasks/main.yml"),
+		["@@", "-- name: flush rules", "-  command: iptables -F"].join("\n"),
+	);
+	assert.equal(
+		diffOf("exec-o1:/work/demo/scripts/release.sh"),
 		[
-			"*** Update File: scripts/deploy.sh",
-			"*** Move to: scripts/release.sh",
-			"@@",
+			"--- /work/demo/scripts/deploy.sh",
+			"+++ /work/demo/scripts/release.sh",
+			"@@ -1 +1 @@",
 			"-echo deploy",
 			"+echo release",
+			"",
 		].join("\n"),
 	);
+});
+
+test("a file change that failed or is still running emits no edit", async () => {
+	const { events } = await readAll();
+	const ids = ofKind(events, "edit").map((e) => e.ref.nativeId);
+	assert.ok(!ids.some((id) => id.startsWith("exec-c4:")));
+	assert.ok(!ids.some((id) => id.startsWith("exec-c5:")));
 });
 
 test("every event matches the schema and malformed lines are counted", async () => {
 	const { events, skipped } = await readAll();
 	for (const event of events) assert.deepEqual(SourceEvent.parse(event), event);
+	// The truncated line in the current session. The compressed archive is never read.
 	assert.equal(skipped, 1);
 });
 
 test("a second read with the cursor skips unchanged files", async () => {
 	const dir = copyFixtures();
-	const adapter = createAdapter({ sessionsDir: path.join(dir, "sessions") });
+	const adapter = createAdapter({ codexHome: dir });
 	const first = await adapter.read({ repo: demo, cursor: null });
 	const second = await adapter.read({ repo: demo, cursor: first.cursor });
 	assert.deepEqual(second.events, []);
@@ -193,15 +216,15 @@ test("a second read with the cursor skips unchanged files", async () => {
 		[
 			["session", SUB],
 			["prompt", "msg_s1"],
+			["edit", "exec-s1:/work/demo/packages/api/src/health.ts"],
 			["prompt", "msg_s2"],
-			["edit", "call_s1:/work/demo/packages/api/src/health.ts"],
 		],
 	);
 });
 
 test("a renamed thread rereads every session to update its title", async () => {
 	const dir = copyFixtures();
-	const adapter = createAdapter({ sessionsDir: path.join(dir, "sessions") });
+	const adapter = createAdapter({ codexHome: dir });
 	const first = await adapter.read({ repo: demo, cursor: null });
 	fs.appendFileSync(
 		path.join(dir, "session_index.jsonl"),
@@ -211,16 +234,16 @@ test("a renamed thread rereads every session to update its title", async () => {
 	assert.deepEqual(
 		ofKind(second.events, "session").map((s) => [s.ref.nativeId, s.title]),
 		[
-			[OLD, null],
 			[CURRENT, "Block LAN traffic"],
 			[SUB, "Health check"],
+			[OLD, null],
 		],
 	);
 });
 
-test("a missing sessions folder reads as empty", async () => {
+test("a missing Codex folder reads as empty", async () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "staithe-codex-"));
-	const result = await readAll(path.join(dir, "sessions"));
+	const result = await readAll(path.join(dir, ".codex"));
 	assert.deepEqual(result.events, []);
 	assert.equal(result.skipped, 0);
 });

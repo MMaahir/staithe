@@ -4,7 +4,6 @@ import path from "node:path";
 import { z } from "zod";
 import {
 	type EditTarget,
-	type EventOfKind,
 	Iso,
 	type NativeRef,
 	RepoPath,
@@ -21,9 +20,50 @@ type Cursor = z.infer<typeof Cursor>;
 const Envelope = z.object({
 	type: z.string(),
 	payload: z
-		.object({ type: z.string().optional(), role: z.string().optional() })
+		.object({
+			type: z.string().optional(),
+			role: z.string().optional(),
+			item: z.object({ type: z.string() }).optional(),
+		})
 		.optional(),
 });
+
+const AbsPath = z.string().refine(path.isAbsolute);
+
+// Codex records an added or deleted file whole, and an update as a diff.
+const Change = z.discriminatedUnion("type", [
+	z.object({ type: z.literal("add"), content: z.string() }),
+	z.object({ type: z.literal("delete"), content: z.string() }),
+	z.object({
+		type: z.literal("update"),
+		unified_diff: z.string(),
+		move_path: AbsPath.nullish(),
+	}),
+]);
+type Change = z.infer<typeof Change>;
+type FileEdit = { absPath: string; diff: string };
+
+function fileEdit(absPath: string, change: Change): FileEdit {
+	switch (change.type) {
+		case "add":
+			return { absPath, diff: wholeFile("+", change.content) };
+		case "delete":
+			return { absPath, diff: wholeFile("-", change.content) };
+		case "update":
+			// A moved file is edited at its new path, and the diff headers keep the old one.
+			return change.move_path
+				? {
+						absPath: change.move_path,
+						diff: `--- ${absPath}\n+++ ${change.move_path}\n${change.unified_diff}`,
+					}
+				: { absPath, diff: change.unified_diff };
+	}
+}
+
+function wholeFile(sign: "+" | "-", content: string): string {
+	const lines = content === "" ? [] : content.replace(/\n$/, "").split("\n");
+	return ["@@", ...lines.map((l) => `${sign}${l}`)].join("\n");
+}
 
 type CodexRecord =
 	| {
@@ -34,7 +74,7 @@ type CodexRecord =
 			branch: string | null;
 	  }
 	| { kind: "user"; id: string | null; at: Iso; texts: string[] }
-	| { kind: "call"; callId: string; at: Iso; patches: string[] };
+	| { kind: "change"; id: string; at: Iso; files: FileEdit[] };
 
 const recordSchemas: Record<string, z.ZodType<CodexRecord>> = {
 	session_meta: z
@@ -69,37 +109,26 @@ const recordSchemas: Record<string, z.ZodType<CodexRecord>> = {
 			at: timestamp,
 			texts: payload.content.flatMap((c) => c.text ?? []),
 		})),
-	"response_item/custom_tool_call": z
+	"event_msg/item_completed/FileChange": z
 		.object({
 			timestamp: Iso,
 			payload: z.object({
-				call_id: z.string().min(1),
-				name: z.string(),
-				input: z.string(),
+				item: z.object({
+					id: z.string().min(1),
+					status: z.string(),
+					changes: z.record(AbsPath, Change),
+				}),
 			}),
 		})
-		.transform(({ timestamp, payload }) => ({
-			kind: "call",
-			callId: payload.call_id,
+		.transform(({ timestamp, payload: { item } }) => ({
+			kind: "change",
+			id: item.id,
 			at: timestamp,
-			// Any custom tool other than apply_patch carries JavaScript, as `exec` does.
-			patches: patchTexts(payload.input, payload.name !== "apply_patch"),
-		})),
-	"response_item/function_call": z
-		.object({
-			timestamp: Iso,
-			payload: z.object({
-				call_id: z.string().min(1),
-				arguments: z.string(),
-			}),
-		})
-		.transform(({ timestamp, payload }) => ({
-			kind: "call",
-			callId: payload.call_id,
-			at: timestamp,
-			patches: stringLeaves(parseJsonOr(payload.arguments)).flatMap((s) =>
-				patchTexts(s, false),
-			),
+			// A change that did not complete never reached the file.
+			files:
+				item.status === "completed"
+					? Object.entries(item.changes).map(([p, c]) => fileEdit(p, c))
+					: [],
 		})),
 };
 
@@ -113,95 +142,22 @@ function parseJsonOr(text: string): unknown {
 	}
 }
 
-function stringLeaves(value: unknown): string[] {
-	if (typeof value === "string") return [value];
-	if (typeof value === "object" && value !== null)
-		return Object.values(value).flatMap(stringLeaves);
-	return [];
-}
-
 function parseRecord(line: string): CodexRecord | "malformed" | null {
 	const json = parseJsonOr(line);
 	const envelope = Envelope.safeParse(json);
 	if (!envelope.success) return "malformed";
 	const { type, payload } = envelope.data;
-	const key = [type, payload?.type, payload?.type === "message" && payload.role]
+	const key = [
+		type,
+		payload?.type,
+		payload?.type === "message" ? payload.role : payload?.item?.type,
+	]
 		.filter(Boolean)
 		.join("/");
 	const schema = recordSchemas[key];
 	if (schema === undefined) return null;
 	const record = schema.safeParse(json);
 	return record.success ? record.data : "malformed";
-}
-
-const PATCH = /\*\*\* Begin Patch[\s\S]*?\*\*\* End Patch/g;
-const HEADER = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/;
-const ESCAPES: Record<string, string> = {
-	n: "\n",
-	t: "\t",
-	r: "\r",
-	b: "\b",
-	f: "\f",
-	v: "\v",
-	"0": "\0",
-	"\n": "",
-};
-
-// A patch inside JavaScript sits in a string literal, so its escapes still apply.
-function unescapeJs(text: string): string {
-	return text.replace(
-		/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[\s\S])/g,
-		(_, e: string) =>
-			e.length > 1
-				? String.fromCodePoint(
-						Number.parseInt(e.replace(/^[ux]\{?|\}$/g, ""), 16),
-					)
-				: (ESCAPES[e] ?? e),
-	);
-}
-
-const STRING_CONSTANT =
-	/(?:const|let|var)\s+(\w+)\s*=\s*(["'`])((?:(?!\2)[^\\$\n])*)\2/g;
-
-// Agents often write `${root}/file` in a patch, with root a string constant in the same code.
-function interpolate(patch: string, code: string): string {
-	const constants = new Map(
-		[...code.matchAll(STRING_CONSTANT)].map(([, name, , value]) => [
-			name,
-			value,
-		]),
-	);
-	return patch.replace(
-		/(?<!\\)\$\{(\w+)\}/g,
-		(match, name: string) => constants.get(name) ?? match,
-	);
-}
-
-function patchTexts(text: string, isCode: boolean): string[] {
-	return [...text.matchAll(PATCH)].map(([patch]) =>
-		isCode
-			? unescapeJs(interpolate(patch, text))
-			: patch.includes("\n")
-				? patch
-				: unescapeJs(patch),
-	);
-}
-
-function patchSections(patch: string): { path: string; diff: string }[] {
-	const sections: { path: string; lines: string[] }[] = [];
-	let current: string[] | null = null;
-	for (const line of patch.split("\n")) {
-		const header = HEADER.exec(line)?.[1]?.trim();
-		if (header !== undefined) {
-			current = [line];
-			sections.push({ path: header, lines: current });
-		} else if (line.startsWith("*** End Patch")) current = null;
-		else current?.push(line);
-	}
-	// A `${...}` left in a header is a JavaScript expression this parser cannot resolve.
-	return sections
-		.filter((s) => !s.path.includes("${"))
-		.map((s) => ({ path: s.path, diff: s.lines.join("\n") }));
 }
 
 function relativeInside(repo: RepoRoot, file: string): string | null {
@@ -239,7 +195,6 @@ function readSession(
 			branch: meta.branch,
 		},
 	];
-	const edits = new Map<string, EventOfKind<"edit">>();
 	let prompt: NativeRef | null = null;
 	let skipped = 0;
 	for (const [i, line] of lines.entries()) {
@@ -261,29 +216,21 @@ function readSession(
 				session,
 				text,
 			});
-		} else if (record?.kind === "call") {
-			for (const section of record.patches.flatMap(patchSections)) {
-				const absPath = path.resolve(meta.cwd, section.path);
-				const nativeId = `${record.callId}:${absPath}`;
-				const existing = edits.get(nativeId);
-				if (existing) {
-					existing.diff = `${existing.diff}\n${section.diff}`;
-					continue;
-				}
-				edits.set(nativeId, {
+		} else if (record?.kind === "change") {
+			for (const { absPath, diff } of record.files)
+				events.push({
 					kind: "edit",
 					repo,
 					at: record.at,
-					ref: { source: "codex", nativeId },
+					ref: { source: "codex", nativeId: `${record.id}:${absPath}` },
 					session,
 					prompt,
 					target: targetOf(repo, absPath),
-					diff: section.diff,
+					diff,
 				});
-			}
 		}
 	}
-	return { events: [...events, ...edits.values()], skipped };
+	return { events, skipped };
 }
 
 // Codex adds AGENTS.md, environment, and instruction blocks as user messages.
@@ -343,12 +290,16 @@ const sameStamp = (a: Stamp | undefined, b: Stamp | undefined): boolean =>
 	a?.size === b?.size && a?.mtimeMs === b?.mtimeMs;
 
 export function createAdapter({
-	sessionsDir = path.join(os.homedir(), ".codex", "sessions"),
+	codexHome = path.join(os.homedir(), ".codex"),
 }: {
-	sessionsDir?: string;
+	codexHome?: string;
 } = {}): Adapter {
-	// Codex keeps thread names next to the sessions folder, not in the session files.
-	const indexFile = path.join(path.dirname(sessionsDir), "session_index.jsonl");
+	// Codex moves a session file into archived_sessions when its thread is archived.
+	const sessionDirs = ["sessions", "archived_sessions"].map((d) =>
+		path.join(codexHome, d),
+	);
+	// Codex keeps thread names in this index, not in the session files.
+	const indexFile = path.join(codexHome, "session_index.jsonl");
 	return {
 		source: "codex",
 		async read({ repo, cursor }) {
@@ -364,7 +315,8 @@ export function createAdapter({
 
 			const events: SourceEvent[] = [];
 			let skipped = indexSkipped;
-			for (const file of await listSessionFiles(sessionsDir)) {
+			const files = await Promise.all(sessionDirs.map(listSessionFiles));
+			for (const file of files.flat()) {
 				const stamp = await stampOf(file);
 				if (stamp === undefined) continue;
 				next[file] = stamp;
