@@ -10,6 +10,7 @@
 	"scripts": {
 		"staithe": "node src/cli.ts",
 		"test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+		"parity": "node scripts/parity.ts",
 		"typecheck": "tsc",
 		"lint": "biome check .",
 		"fix": "biome check --write .",
@@ -20,5 +21,8 @@
 		"@types/node": "^24.19.4",
 		"typescript": "7.0.2"
 	},
-	"packageManager": "pnpm@12.4.2"
+	"packageManager": "pnpm@12.4.2",
+	"dependencies": {
+		"zod": "4.6.7"
+	}
 }

@@ -39,7 +39,7 @@ The perf baseline was measured once, on wardian, with the prototype. A full inge
 
 - [ ] Depends on: nothing.
 - [ ] Files: `package.json`, `pnpm-lock.yaml`, `tsconfig.json`, `biome.json`, `.github/workflows/ci.yml`, `.gitignore`, `src/cli.ts`, `src/cli.test.ts`.
-- [ ] Change: a pnpm TypeScript project that Node 22.18 or later runs directly, with no build step. Strict types, Biome for lint and format, `node --test` for tests, and a CI job that runs all three.
+- [ ] Change: a pnpm TypeScript project that Node 24 or later runs directly, with no build step. Strict types, Biome for lint and format, `node --test` for tests, and a CI job that runs all three.
 - [ ] Result: `pnpm staithe --version` prints a version.
 - [ ] Unit: `pnpm test` passes with a test that runs the CLI.
 - [ ] Live: `pnpm check` (types, lint, tests) passes locally. CI runs when the repo gets a GitHub remote.
@@ -48,7 +48,7 @@ The perf baseline was measured once, on wardian, with the prototype. A full inge
 ## PR 2: event types and the SQLite index
 
 - [ ] Depends on: PR 1.
-- [ ] Files: `src/domain/events.ts`, `src/domain/events.test.ts`, `src/index/store.ts`, `src/index/migrations.ts`, `src/index/store.test.ts`, `scripts/parity.ts`, `scripts/baseline/wardian.json`.
+- [ ] Files: `src/domain/events.ts`, `src/domain/events.test.ts`, `src/index/store.ts`, `src/index/migrations.ts`, `src/index/transaction.ts`, `src/index/store.test.ts`, `src/index/migrations.test.ts`, `src/adapters/adapter.ts`, `test/examples.ts`, `scripts/parity.ts`, `scripts/baseline/wardian.json`.
 - [ ] Change: one schema for every event an adapter emits: session, prompt, edit, commit, pull request, and issue. Each event carries its repo and a `(source, nativeId)` key. A `node:sqlite` store at `~/.staithe/index.sqlite` with numbered migrations and a per-source cursor. Rows read back from disk are parsed against the schema.
 - [ ] Result: adapters have one place to write, and writing the same events twice changes nothing.
 - [ ] Unit: writing a batch twice reports the second write as unchanged and leaves identical rows. A changed event, such as a PR going from open to merged, updates in place. A row with an unknown kind fails to read with a message that names the row. Reopening a store at the latest migration runs no migration.

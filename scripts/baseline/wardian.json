@@ -1,0 +1,9 @@
+{
+	"measuredBy": "prototypes/overview/ingest.mjs on 2026-12-05",
+	"counts": {
+		"t3": { "session": 254, "prompt": 678, "edit": 297 },
+		"claude": { "session": 89, "prompt": 443, "edit": 231 },
+		"codex": { "session": 24, "prompt": 29, "edit": 0 },
+		"git": { "commit": 95 }
+	}
+}
