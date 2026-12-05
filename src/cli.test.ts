@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import packageJson from "../package.json" with { type: "json" };
 
@@ -13,9 +16,58 @@ test("--version prints the package version", () => {
 	assert.equal(result.stdout, `${packageJson.version}\n`);
 });
 
+test("--help lists every command", () => {
+	const result = runCli("--help");
+	assert.equal(result.status, 0);
+	assert.match(result.stdout, /map infer <repo>/);
+	assert.match(result.stdout, /map check <repo>/);
+});
+
 test("an unknown argument exits with code 2 and prints usage", () => {
 	const result = runCli("--nope");
 	assert.equal(result.status, 2);
-	assert.match(result.stderr, /Unknown argument: --nope/);
+	assert.match(result.stderr, /Unknown command: --nope/);
 	assert.match(result.stderr, /Usage: staithe/);
+});
+
+test("an unknown subcommand exits with code 2", () => {
+	const result = runCli("map", "draw");
+	assert.equal(result.status, 2);
+	assert.match(result.stderr, /Unknown command: map draw/);
+});
+
+test("map infer without exactly one repo exits with code 2 before running claude", () => {
+	for (const args of [[], ["a", "b"], ["a", "--bogus"]]) {
+		const result = runCli("map", "infer", ...args);
+		assert.equal(result.status, 2, `map infer ${args.join(" ")}`);
+		assert.match(result.stderr, /Usage: staithe map infer <repo>/);
+	}
+});
+
+test("map check exits 1 and names the files the map leaves out", (t) => {
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "staithe-cli-"));
+	t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+	fs.mkdirSync(path.join(repo, "src"));
+	fs.writeFileSync(path.join(repo, "src/cli.ts"), "");
+	fs.writeFileSync(path.join(repo, "LICENSE"), "");
+	fs.writeFileSync(
+		path.join(repo, "staithe.map.yaml"),
+		"components:\n  - { id: app, label: App, layer: app, globs: [src/**, staithe.map.yaml] }\nedges: []\n",
+	);
+	execFileSync("git", ["init", "-q"], { cwd: repo });
+	execFileSync("git", ["add", "."], { cwd: repo });
+
+	const missing = runCli("map", "check", repo);
+	assert.equal(missing.status, 1);
+	assert.match(missing.stdout, /^unmapped: LICENSE$/m);
+
+	const fullMap = path.join(os.tmpdir(), `staithe-full-${process.pid}.yaml`);
+	t.after(() => fs.rmSync(fullMap, { force: true }));
+	fs.writeFileSync(
+		fullMap,
+		"components:\n  - { id: app, label: App, layer: app, globs: ['**'] }\nedges: []\n",
+	);
+	const full = runCli("map", "check", repo, "--map", fullMap);
+	assert.equal(full.status, 0);
+	assert.match(full.stdout, /3 tracked files, 1 components, 0 unmapped/);
 });
