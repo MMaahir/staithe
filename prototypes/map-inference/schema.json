@@ -1,0 +1,3 @@
+{"type":"object","required":["components","edges"],"properties":{
+ "components":{"type":"array","items":{"type":"object","required":["id","label","layer","globs"],"properties":{"id":{"type":"string"},"label":{"type":"string"},"layer":{"type":"string"},"globs":{"type":"array","items":{"type":"string"}}}}},
+ "edges":{"type":"array","items":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":3}}}}

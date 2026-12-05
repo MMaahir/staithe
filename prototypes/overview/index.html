@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Staithe prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#0f1115;--panel:#161a21;--line:#262c36;--text:#e6e9ef;--mute:#8b93a3;--accent:#f0a64b;--t3:#7aa2f7;--claude:#e8916b;--codex:#9ece6a;--sel:#f0a64b}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:10px 18px;border-bottom:1px solid var(--line);height:48px}
+header h1{font-size:14px;margin:0;font-weight:600;letter-spacing:.02em}header .repo{color:var(--mute)}
+.sw{margin-left:auto;display:flex;gap:4px}.sw button{background:var(--panel);color:var(--mute);border:1px solid var(--line);padding:5px 10px;border-radius:6px;cursor:pointer;font:inherit}
+.sw button.on{color:var(--bg);background:var(--accent);border-color:var(--accent)}
+main{height:calc(100% - 48px)}.view{display:none;height:100%}.view.on{display:grid}
+.panel{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:14px 16px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:0 0 10px;font-weight:600}
+.src{display:inline-block;font-size:10px;padding:1px 6px;border-radius:9px;font-weight:600;color:#111}.src.t3{background:var(--t3)}.src.claude{background:var(--claude)}.src.codex{background:var(--codex)}
+.sess{border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin-bottom:9px;background:#12151b}
+.sess .t{font-weight:600;margin:3px 0}.sess .m{color:var(--mute);font-size:11px}
+.prompt{border-left:2px solid var(--line);padding:2px 0 2px 8px;margin-top:6px;color:#c9ceda;font-size:12px}
+.prompt .f{color:var(--mute);font-size:11px;font-family:ui-monospace,monospace}
+.chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;border:1px solid var(--line);margin:2px 3px 0 0;color:#c9ceda}
+.chip.hot{border-color:var(--accent);color:var(--accent)}
+svg text{fill:var(--text);font-size:12px}.edge{stroke:#3a4250;stroke-width:1.5;fill:none}.elab{fill:var(--mute)!important;font-size:10px!important}
+.node rect{stroke:#343b48;stroke-width:1.2;rx:8}.node{cursor:pointer}.node.sel rect{stroke:var(--sel);stroke-width:2.5}
+.node .cnt{font-size:11px;fill:var(--bg);font-weight:700}.lay{fill:var(--mute)!important;font-size:10px!important;text-transform:uppercase;letter-spacing:.08em}
+.hist{display:flex;align-items:flex-end;gap:2px;height:70px;padding:0 4px}.hist div{flex:1;background:#3a4250;border-radius:2px 2px 0 0;cursor:pointer;min-height:2px}.hist div.on{background:var(--accent)}
+.muted{color:var(--mute)}.stat{display:flex;gap:18px;margin-bottom:12px}.stat b{display:block;font-size:20px}
+/* A */
+#A{grid-template-columns:1fr 400px}#A .center{display:grid;grid-template-rows:auto 1fr 120px;min-width:0}
+.bar{padding:10px 18px;display:flex;gap:14px;align-items:center;color:var(--mute)}.bar b{color:var(--text)}
+.tl{border-top:1px solid var(--line);padding:10px 18px}
+/* B */
+#B{grid-template-columns:1fr 420px}.feed{overflow:auto;padding:14px 22px}.day{color:var(--mute);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin:16px 0 8px}
+.card{display:grid;grid-template-columns:1fr 150px;gap:14px;border:1px solid var(--line);border-radius:10px;padding:11px 13px;margin-bottom:9px;background:var(--panel)}
+/* C */
+#C{grid-template-columns:1fr 380px}.lanes{overflow:auto;padding:14px 18px}
+.lane{display:grid;grid-template-columns:190px 1fr;align-items:center;height:34px;border-bottom:1px solid var(--line)}.lane .lbl{font-size:12px}.lane .lbl small{color:var(--mute);display:block;font-size:10px}
+.track{position:relative;height:100%}.dot{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;opacity:.85;cursor:pointer}
+.axis{display:grid;grid-template-columns:190px 1fr;color:var(--mute);font-size:10px;height:22px}.axis .ticks{position:relative}.axis span{position:absolute;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+<header><h1>Staithe</h1><span class="repo" id="repo"></span>
+<div class="sw"><button data-v="A">A · Map first</button><button data-v="B">B · Session feed</button><button data-v="C">C · Component lanes</button></div></header>
+<main>
+<section class="view" id="A"><div class="center"><div class="bar" id="A-bar"></div><div id="A-map" style="min-height:0"></div><div class="tl"><div class="hist" id="A-hist"></div><div class="muted" id="A-range" style="font-size:11px;margin-top:4px"></div></div></div><aside class="panel" id="A-panel"></aside></section>
+<section class="view" id="B"><div class="feed" id="B-feed"></div><aside class="panel" id="B-panel"></aside></section>
+<section class="view" id="C"><div class="lanes" id="C-lanes"></div><aside class="panel" id="C-panel"></aside></section>
+</main>
+<script src="data.js"></script>
+<script>
+const D = window.DATA, M = D.map, comps = M.components, byId = Object.fromEntries(comps.map(c => [c.id, c]));
+document.getElementById('repo').textContent = D.repo + ' · ' + D.sessions.length + ' sessions · ' + D.touches.length + ' agent edits · ' + D.commits.length + ' commits';
+const sess = Object.fromEntries(D.sessions.map(s => [s.key, s]));
+const promptText = (t) => (sess[t.session]?.prompts.find(p => p.id === t.prompt)?.text) || '(prompt not recorded)';
+const day = (iso) => (iso || '').slice(0, 10);
+const touches = D.touches.filter(t => t.at).sort((a, b) => a.at.localeCompare(b.at));
+const days = (() => { const a = []; let d = new Date(day(touches[0].at) + 'T00:00:00Z'); const end = day(touches.at(-1).at); while (d.toISOString().slice(0,10) <= end) { a.push(d.toISOString().slice(0,10)); d = new Date(d.getTime() + 864e5); } return a; })();
+const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const srcOf = (k) => k.split(':')[0];
+const state = { win: null, sel: null };
+const inWin = (t) => !state.win || day(t.at) === state.win;
+const count = (pred) => { const c = {}; touches.filter(pred).forEach(t => { const k = t.component || '(unmapped)'; c[k] = (c[k] || 0) + 1; }); return c; };
+
+function mapSVG(counts, { w = 900, h = 440, small = false, sel = null } = {}) {
+  const max = Math.log1p(Math.max(1, ...Object.values(counts))); const cols = 4, rows = 4;
+  const nw = small ? 30 : 178, nh = small ? 16 : 54, gx = (w - nw) / (cols - 1), gy = (h - nh - (small ? 0 : 20)) / (rows - 1);
+  const P = (c) => [c.pos[0] * gx, c.pos[1] * gy + (small ? 0 : 14)];
+  let s = `<svg viewBox="-4 -4 ${w + 8} ${h + 8}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">`;
+  for (const [a, b, l] of M.edges) { const [x1, y1] = P(byId[a]), [x2, y2] = P(byId[b]); const ax = x1 + nw / 2, ay = y1 + nh / 2, bx = x2 + nw / 2, by = y2 + nh / 2;
+    s += `<path class="edge" d="M${ax},${ay} C${(ax + bx) / 2},${ay} ${(ax + bx) / 2},${by} ${bx},${by}"/>`; if (l && !small) s += `<text class="elab" x="${(ax + bx) / 2}" y="${(ay + by) / 2 - 5}" text-anchor="middle">${l}</text>`; }
+  for (const c of comps) { const [x, y] = P(c), n = counts[c.id] || 0, k = Math.log1p(n) / max;
+    const fill = n ? `rgba(240,166,75,${0.18 + 0.72 * k})` : '#1b2029';
+    s += `<g class="node ${sel === c.id ? 'sel' : ''}" data-c="${c.id}"><rect x="${x}" y="${y}" width="${nw}" height="${nh}" rx="${small ? 3 : 8}" fill="${fill}"/>`;
+    if (!small) { s += `<text x="${x + 12}" y="${y + 22}" font-weight="600">${esc(c.label)}</text><text class="lay" x="${x + 12}" y="${y + 40}">${c.layer}</text>`;
+      if (n) s += `<rect x="${x + nw - 34}" y="${y + 8}" width="26" height="18" rx="9" fill="#e6e9ef"/><text class="cnt" x="${x + nw - 21}" y="${y + 21}" text-anchor="middle">${n}</text>`; }
+    s += `</g>`; }
+  return s + '</svg>';
+}
+function componentPanel(id, pred = () => true) {
+  const c = byId[id]; const ts = touches.filter(t => t.component === id && pred(t));
+  const groups = {}; ts.forEach(t => (groups[t.session] ||= []).push(t));
+  const commits = D.commits.filter(cm => cm.files.some(f => comps.find(x => x.id === id) && ts.some(t => t.path === f))).slice(0, 4);
+  let h = `<h2>${esc(c.label)}</h2><div class="stat"><div><b>${ts.length}</b><span class="muted">agent edits</span></div><div><b>${Object.keys(groups).length}</b><span class="muted">sessions</span></div><div><b>${new Set(ts.map(t => t.path)).size}</b><span class="muted">files</span></div></div>`;
+  h += Object.entries(groups).sort((a, b) => b[1].at(-1).at.localeCompare(a[1].at(-1).at)).slice(0, 8).map(([k, list]) => {
+    const s = sess[k] || {}; const byPrompt = {}; list.forEach(t => (byPrompt[t.prompt] ||= []).push(t));
+    return `<div class="sess"><span class="src ${srcOf(k)}">${srcOf(k)}</span> <span class="m">${fmt(day(list[0].at))}</span><div class="t">${esc(s.title || 'Untitled session')}</div>` +
+      Object.values(byPrompt).slice(0, 3).map(g => `<div class="prompt">“${esc(promptText(g[0]).slice(0, 150))}”<div class="f">${[...new Set(g.map(t => t.path))].slice(0, 3).map(esc).join('<br>')}</div></div>`).join('') + `</div>`;
+  }).join('');
+  if (commits.length) h += `<h2 style="margin-top:14px">Commits</h2>` + commits.map(cm => `<div class="muted" style="font-size:12px;margin-bottom:4px"><code>${cm.sha}</code> ${esc(cm.subject)}</div>`).join('');
+  return h || '<span class="muted">No agent edits.</span>';
+}
+// ---- A: map first
+function renderA() {
+  const counts = count(inWin); const tot = Object.values(counts).reduce((a, b) => a + b, 0);
+  document.getElementById('A-bar').innerHTML = `<span>Window <b>${state.win ? fmt(state.win) : 'All time'}</b></span><span><b>${tot}</b> edits</span><span><b>${Object.keys(counts).filter(k => k !== '(unmapped)').length}</b> of ${comps.length} components touched</span><span><b>${counts['(unmapped)'] || 0}</b> unmapped</span>`;
+  document.getElementById('A-map').innerHTML = `<div style="padding:12px 24px;height:100%">${mapSVG(counts, { sel: state.sel })}</div>`;
+  const per = {}; touches.forEach(t => per[day(t.at)] = (per[day(t.at)] || 0) + 1); const mx = Math.max(...Object.values(per));
+  document.getElementById('A-hist').innerHTML = days.map(d => `<div title="${d}: ${per[d] || 0}" data-d="${d}" class="${state.win === d ? 'on' : ''}" style="height:${100 * (per[d] || 0) / mx}%"></div>`).join('');
+  document.getElementById('A-range').textContent = `${fmt(days[0])} → ${fmt(days.at(-1))} · click a day to scope the map, click again for all time`;
+  document.getElementById('A-panel').innerHTML = state.sel ? componentPanel(state.sel, inWin) : '<span class="muted">Select a component.</span>';
+}
+document.getElementById('A').addEventListener('click', e => { const n = e.target.closest('.node'); if (n) { state.sel = n.dataset.c; renderA(); }
+  const d = e.target.closest('[data-d]'); if (d) { state.win = state.win === d.dataset.d ? null : d.dataset.d; renderA(); } });
+// ---- B: session feed
+function renderB() {
+  const list = D.sessions.map(s => ({ s, ts: touches.filter(t => t.session === s.key) })).filter(x => x.ts.length).sort((a, b) => b.ts.at(-1).at.localeCompare(a.ts.at(-1).at));
+  let h = '', last = '';
+  for (const { s, ts } of list.slice(0, 40)) { const d = day(ts.at(-1).at); if (d !== last) { h += `<div class="day">${fmt(d)}</div>`; last = d; }
+    const cc = {}; ts.forEach(t => cc[t.component || '(unmapped)'] = (cc[t.component || '(unmapped)'] || 0) + 1);
+    h += `<div class="card" data-s="${s.key}"><div><span class="src ${s.source}">${s.source}</span> <span class="muted" style="font-size:11px">${s.prompts.length} prompts · ${ts.length} edits</span><div style="font-weight:600;margin:4px 0">${esc(s.title || 'Untitled session')}</div>
+      <div class="muted" style="font-size:12px">“${esc((s.prompts[0]?.text || '').slice(0, 160))}”</div><div style="margin-top:6px">${Object.entries(cc).map(([k, n]) => `<span class="chip hot">${esc(byId[k]?.label || k)} · ${n}</span>`).join('')}</div></div>
+      <div style="height:84px">${mapSVG(cc, { w: 150, h: 80, small: true })}</div></div>`; }
+  document.getElementById('B-feed').innerHTML = h;
+  document.getElementById('B-panel').innerHTML = `<h2>System, all time</h2><div style="height:260px">${mapSVG(count(() => true), { w: 900, h: 440 })}</div><p class="muted">Each card's thumbnail is this map, lit where the session edited.</p>`;
+}
+// ---- C: component lanes
+function renderC() {
+  const t0 = new Date(days[0]).getTime(), t1 = new Date(days.at(-1)).getTime() + 864e5, X = (iso) => 100 * (new Date(iso).getTime() - t0) / (t1 - t0);
+  const order = ['app', 'infra', 'sandbox', 'quality', 'docs']; const lanes = [...comps].sort((a, b) => order.indexOf(a.layer) - order.indexOf(b.layer));
+  let h = `<div class="axis"><div></div><div class="ticks">${days.filter((_, i) => i % Math.ceil(days.length / 7) === 0).map(d => `<span style="left:${X(d + 'T12:00:00Z')}%">${fmt(d)}</span>`).join('')}</div></div>`;
+  for (const c of [...lanes, { id: null, label: '(unmapped)', layer: 'not in map' }]) {
+    h += `<div class="lane"><div class="lbl">${esc(c.label)}<small>${c.layer}</small></div><div class="track">${touches.filter(t => t.component === c.id).map(t => `<div class="dot" data-c="${c.id}" title="${esc(t.path)}" style="left:${X(t.at)}%;background:var(--${srcOf(t.session)})"></div>`).join('')}</div></div>`; }
+  h += `<p class="muted" style="margin-top:12px">Dot = one agent edit, coloured by harness: <span class="src t3">t3</span> <span class="src claude">claude</span> <span class="src codex">codex</span></p>`;
+  document.getElementById('C-lanes').innerHTML = h;
+  document.getElementById('C-panel').innerHTML = state.sel ? componentPanel(state.sel) : '<span class="muted">Click a lane dot.</span>';
+}
+document.getElementById('C').addEventListener('click', e => { const d = e.target.closest('.dot'); if (d && d.dataset.c !== 'null') { state.sel = d.dataset.c; renderC(); } });
+function show(v) { document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === v)); document.querySelectorAll('.sw button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); ({ A: renderA, B: renderB, C: renderC })[v](); location.hash = v; }
+document.querySelectorAll('.sw button').forEach(b => b.onclick = () => show(b.dataset.v));
+const q = new URLSearchParams(location.search); state.sel = q.get('sel'); state.win = q.get('win');
+show((location.hash || '#A').slice(1));
+</script>
+</body>
+</html>
