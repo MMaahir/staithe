@@ -56,6 +56,9 @@ const SessionEvent = z.object({
 	ref: NativeRef,
 	title: z.string().nullable(),
 	branch: z.string().nullable(),
+	// The PRs the harness linked to this session. Only t3code records them,
+	// and rows written before this field existed have none.
+	pullRequests: z.array(IssueNumber).optional(),
 });
 
 const PromptEvent = z.object({

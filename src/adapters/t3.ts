@@ -60,7 +60,12 @@ const ThreadRow = z.object({
 	thread_id: z.string(),
 	title: z.string(),
 	created_at: Iso,
-	payload_json: json(z.object({ branch: z.string().nullish() })),
+	payload_json: json(
+		z.object({
+			branch: z.string().nullish(),
+			pullRequests: z.array(z.object({ number: z.int().positive() })).nullish(),
+		}),
+	),
 });
 const MessageRow = z.object({
 	message_id: z.string(),
@@ -143,6 +148,9 @@ export function createAdapter({
 						ref: { source: "t3", nativeId: row.data.thread_id },
 						title: row.data.title,
 						branch: row.data.payload_json.branch ?? null,
+						pullRequests: (row.data.payload_json.pullRequests ?? []).map(
+							(pr) => pr.number,
+						),
 					});
 				}
 
