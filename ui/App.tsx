@@ -7,6 +7,7 @@ import {
 	type RepoInfo,
 } from "./api.ts";
 import { ChangeSetList } from "./ChangeSetList.tsx";
+import { ChangeSetView } from "./change-set/ChangeSetView.tsx";
 import { type Layout, layoutMap } from "./map/layout.ts";
 import { MapView } from "./map/MapView.tsx";
 import { activeChangeSet, groupChangeSets } from "./map/selection.ts";
@@ -107,6 +108,8 @@ export function App() {
 	const [showEmptyBranches, setShowEmptyBranches] = useState(false);
 	const respondedAt = useRef<number | null>(null);
 	const measured = useRef(false);
+	// The change set the current history entry shows, so opening one adds an entry.
+	const shown = useRef(route.changeSet);
 	// Layouts by map content, so a new time window does not lay the map out again.
 	const layouts = useRef(new Map<string, Layout>());
 
@@ -114,8 +117,22 @@ export function App() {
 		setRoute((r) => ({ ...r, ...patch }));
 
 	useEffect(() => {
-		window.history.replaceState(null, "", formatRoute(route) || "/");
+		const url = formatRoute(route) || "/";
+		if (route.changeSet === shown.current)
+			window.history.replaceState(null, "", url);
+		else window.history.pushState(null, "", url);
+		shown.current = route.changeSet;
 	}, [route]);
+
+	useEffect(() => {
+		const onPop = () => {
+			const popped = parseRoute(window.location.search);
+			shown.current = popped.changeSet;
+			setRoute(popped);
+		};
+		window.addEventListener("popstate", onPop);
+		return () => window.removeEventListener("popstate", onPop);
+	}, []);
 
 	useEffect(() => {
 		fetchRepos().then(setRepos, (e: Error) => setReposError(e.message));
@@ -173,7 +190,11 @@ export function App() {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === "Escape")
-				setRoute((r) => ({ ...r, changeSet: null, component: null }));
+				setRoute((r) =>
+					r.changeSet !== null
+						? { ...r, changeSet: null }
+						: { ...r, component: null },
+				);
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
@@ -250,7 +271,18 @@ export function App() {
 					))}
 				</fieldset>
 			</header>
-			<main>
+			{route.changeSet !== null && (
+				<ChangeSetView
+					id={route.changeSet}
+					layout={load.status === "ok" ? load.layout : null}
+					map={map}
+					defaultBranch={repo?.defaultBranch ?? "main"}
+					onBack={() => update({ changeSet: null })}
+					onPickComponent={(id) => update({ changeSet: null, component: id })}
+				/>
+			)}
+			{/* Hidden, not unmounted, so the list keeps its scroll when you come back. */}
+			<main hidden={route.changeSet !== null}>
 				{/* biome-ignore lint/a11y/useKeyWithClickEvents: Escape clears the selection from the keyboard. */}
 				<section
 					className="stage"
@@ -327,9 +359,10 @@ export function App() {
 								activeId={active?.id ?? null}
 								selectedId={route.changeSet}
 								onHover={setHover}
-								onSelect={(id) =>
-									update({ changeSet: id === route.changeSet ? null : id })
-								}
+								onSelect={(id) => {
+									setHover(null);
+									update({ changeSet: id, repo: repo?.id ?? null });
+								}}
 							/>
 						</>
 					)}
