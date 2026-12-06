@@ -35,7 +35,7 @@ export type Span = { start: Iso; end: Iso };
 
 // One merged session as a change set sees it: its prompts with exact
 // duplicates across sources removed, its edits, and the time it was active.
-type Session = {
+export type Session = {
 	merged: MergedSession;
 	prompts: Prompt[];
 	edits: Edit[];
@@ -114,7 +114,7 @@ function dedupePrompts(prompts: Prompt[]): {
 	return { prompts: kept, keptAs };
 }
 
-function buildSessions(history: RepoHistory): Session[] {
+export function buildSessions(history: RepoHistory): Session[] {
 	const canonical = new Map<string, string>();
 	for (const s of history.sessions)
 		for (const member of s.members)
