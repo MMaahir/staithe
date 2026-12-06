@@ -6,22 +6,27 @@ This plan builds the design in [`docs/design/architecture-sketch.md`](design/arc
 
 The plan's PRs are open on GitHub as one stack, each based on the one before. GitHub numbers differ from plan numbers because the design docs took #1, and PRs 3 to 8 landed in the order they finished.
 
-| Plan PR                   | GitHub                                            | Branch          | State       |
-| ------------------------- | ------------------------------------------------- | --------------- | ----------- |
-| Design docs               | [#1](https://github.com/MMaahir/staithe/pull/1)   | `design`        | open        |
-| 1                         | [#2](https://github.com/MMaahir/staithe/pull/2)   | `pr-1-scaffold` | open        |
-| 2                         | [#3](https://github.com/MMaahir/staithe/pull/3)   | `pr-2-index`    | open        |
-| 3                         | [#4](https://github.com/MMaahir/staithe/pull/4)   | `pr-3-git`      | open        |
-| 4                         | [#5](https://github.com/MMaahir/staithe/pull/5)   | `pr-4-claude`   | open        |
-| 7                         | [#6](https://github.com/MMaahir/staithe/pull/6)   | `pr-7-github`   | open        |
-| 8                         | [#7](https://github.com/MMaahir/staithe/pull/7)   | `pr-8-map`      | open        |
-| 6                         | [#8](https://github.com/MMaahir/staithe/pull/8)   | `pr-6-codex`    | open        |
-| 5                         | [#9](https://github.com/MMaahir/staithe/pull/9)   | `pr-5-t3`       | open        |
-| Worktree sessions (added) | [#10](https://github.com/MMaahir/staithe/pull/10) | `pr-worktrees`  | open        |
-| 9                         | [#11](https://github.com/MMaahir/staithe/pull/11) | `pr-9-server`   | open        |
-| 10                        | not opened                                        | `pr-10-ui-map`  | in progress |
+| Plan PR                   | GitHub                                            | Branch                | State |
+| ------------------------- | ------------------------------------------------- | --------------------- | ----- |
+| Design docs               | [#1](https://github.com/MMaahir/staithe/pull/1)   | `design`              | open  |
+| 1                         | [#2](https://github.com/MMaahir/staithe/pull/2)   | `pr-1-scaffold`       | open  |
+| 2                         | [#3](https://github.com/MMaahir/staithe/pull/3)   | `pr-2-index`          | open  |
+| 3                         | [#4](https://github.com/MMaahir/staithe/pull/4)   | `pr-3-git`            | open  |
+| 4                         | [#5](https://github.com/MMaahir/staithe/pull/5)   | `pr-4-claude`         | open  |
+| 7                         | [#6](https://github.com/MMaahir/staithe/pull/6)   | `pr-7-github`         | open  |
+| 8                         | [#7](https://github.com/MMaahir/staithe/pull/7)   | `pr-8-map`            | open  |
+| 6                         | [#8](https://github.com/MMaahir/staithe/pull/8)   | `pr-6-codex`          | open  |
+| 5                         | [#9](https://github.com/MMaahir/staithe/pull/9)   | `pr-5-t3`             | open  |
+| Worktree sessions (added) | [#10](https://github.com/MMaahir/staithe/pull/10) | `pr-worktrees`        | open  |
+| 9                         | [#11](https://github.com/MMaahir/staithe/pull/11) | `pr-9-server`         | open  |
+| 10                        | [#12](https://github.com/MMaahir/staithe/pull/12) | `pr-10-ui-map`        | open  |
+| 14                        | [#13](https://github.com/MMaahir/staithe/pull/13) | `pr-14-live`          | open  |
+| t3code diff fix (added)   | [#14](https://github.com/MMaahir/staithe/pull/14) | `pr-fix-t3-diffs`     | open  |
+| 11                        | [#15](https://github.com/MMaahir/staithe/pull/15) | `pr-11-ui-change-set` | open  |
+| 12                        | [#16](https://github.com/MMaahir/staithe/pull/16) | `pr-12-ui-history`    | open  |
+| 13                        | [#17](https://github.com/MMaahir/staithe/pull/17) | `pr-13-ui-repos`      | open  |
 
-To continue: check out the top branch, run `pnpm install && pnpm check`, then build the next plan PR from its section below. Stack each new branch on the previous one. Live checks pass `--index <temp file>` and `--maps <temp dir>` so nothing is written into user repos. Screenshots stay out of git because they show real prompts.
+Every plan PR is open. The UI PRs (#12, #15, #16, #17) wait for review before merge. To work on the stack, check out the top branch and run `pnpm install && pnpm check`. Stack each new branch on the previous one. Live checks pass `--index <temp file>` and `--maps <temp dir>` so nothing is written into user repos. Screenshots stay out of git because they show real prompts.
 
 ## PRs in landing order
 
