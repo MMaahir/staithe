@@ -228,7 +228,7 @@ export function createAdapter({
 						session: { source: "t3", nativeId: row.data.thread_id },
 						prompt,
 						target,
-						diff: change.diffStr ?? null,
+						diff: unifiedDiffOrNull(change.diffStr),
 					});
 				}
 				edits.sort(
@@ -242,4 +242,11 @@ export function createAdapter({
 			}
 		},
 	};
+}
+
+// For Claude-driven threads, t3code stores the tool's reply ("The file ... has
+// been updated") or its JSON input in diffStr, not a diff.
+function unifiedDiffOrNull(text: string | null | undefined): string | null {
+	if (!text) return null;
+	return /^(@@ |--- |diff --git )/m.test(text) ? text : null;
 }
