@@ -78,7 +78,7 @@ const commands: Command[] = [
 	{
 		name: "serve",
 		args: "[--port <n>] [--maps <dir>] [--index <file>]",
-		summary: `Ingest every discovered repo, then serve the JSON API on localhost. --maps <dir> reads <dir>/<repo folder name>.yaml in place of each repo's ${MAP_FILE}.`,
+		summary: `Ingest every discovered repo, then serve the UI and the JSON API on localhost. --maps <dir> reads <dir>/<repo folder name>.yaml in place of each repo's ${MAP_FILE}.`,
 		async run(argv) {
 			const { values } = parseArgs({
 				args: argv,
@@ -102,7 +102,7 @@ const commands: Command[] = [
 			);
 			const { url } = await startServer({ store, repos }, port);
 			process.stdout.write(
-				`Ready in ${Math.round(performance.now() - started)} ms. Serving ${repos.length} repos at ${url}/api/repos\n`,
+				`Ready in ${Math.round(performance.now() - started)} ms. Serving ${repos.length} repos at ${url}, with the API under ${url}/api\n`,
 			);
 			return new Promise<number>(() => {});
 		},
