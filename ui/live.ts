@@ -23,11 +23,19 @@ export function useLive(repoId: string | null, onChange: () => void): void {
 			dropped = false;
 		};
 		source.onmessage = (event: MessageEvent<string>) => {
-			const message = JSON.parse(event.data) as LiveMessage;
+			const message: unknown = JSON.parse(event.data);
+			if (!isLiveMessage(message)) return;
 			const { repoId, onChange } = latest.current;
 			if (message.type === "repos" || repoId === null || message.id === repoId)
 				onChange();
 		};
 		return () => source.close();
 	}, []);
+}
+
+function isLiveMessage(value: unknown): value is LiveMessage {
+	if (typeof value !== "object" || value === null || !("type" in value))
+		return false;
+	if (value.type === "repos") return true;
+	return value.type === "repo" && "id" in value && typeof value.id === "string";
 }

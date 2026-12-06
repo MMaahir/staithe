@@ -1,7 +1,10 @@
-import type { ChangeSetSummary } from "../src/query/change-sets.ts";
+import type {
+	ChangeSetDetail,
+	ChangeSetSummary,
+} from "../src/query/change-sets.ts";
 import type { MapState } from "../src/server/repos.ts";
 
-export type { ChangeSetSummary, MapState };
+export type { ChangeSetDetail, ChangeSetSummary, MapState };
 
 export type RepoInfo = {
 	id: string;
@@ -35,3 +38,10 @@ export async function fetchRepoData(
 	]);
 	return { map, changeSets };
 }
+
+/** One change set's sessions, prompts, edits, commits, and linked issues. `id` is `<repo>/<kind>/<key>`. */
+export const fetchChangeSet = (id: string, signal: AbortSignal) =>
+	get<ChangeSetDetail>(
+		`/api/change-sets/${id.split("/").map(encodeURIComponent).join("/")}`,
+		signal,
+	);
