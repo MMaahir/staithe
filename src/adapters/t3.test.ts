@@ -26,7 +26,10 @@ function setup(change = "") {
 	db.exec(fs.readFileSync(script, "utf8").replaceAll("__T3__", t3Dir));
 	db.exec(change);
 	db.close();
-	return { t3Dir, adapter: createAdapter({ databasePath }) };
+	return {
+		t3Dir,
+		adapter: createAdapter({ home: path.dirname(t3Dir), databasePath }),
+	};
 }
 
 const ofKind = <K extends SourceEvent["kind"]>(

@@ -10,6 +10,11 @@ import {
 } from "../domain/events.ts";
 import type { Adapter } from "./adapter.ts";
 import { createTargetResolver } from "./targets.ts";
+import {
+	readWorkspaces,
+	type WorkspaceOptions,
+	type Workspaces,
+} from "./worktrees.ts";
 
 const Block = z.object({
 	type: z.string(),
@@ -26,6 +31,7 @@ const Line = z.object({
 	type: z.string(),
 	timestamp: Iso.optional(),
 	gitBranch: z.string().optional(),
+	cwd: z.string().optional(),
 });
 const Known = z.discriminatedUnion("type", [
 	Line.extend({
@@ -157,9 +163,23 @@ function promptText(record: Extract<Known, { type: "user" }>): string | null {
 	return `${command.trim()} ${args.trim()}`.trim();
 }
 
+// Claude Code names a project folder after the folder it ran in.
+const slugOf = (dir: string): string => dir.replace(/[/.]/g, "-");
+
+// `file` is relative to the projects folder. `byPrefix` marks a folder matched
+// only by the t3code worktree prefix, not by a live workspace's name.
+type Transcript = {
+	file: string;
+	session: string;
+	isSubagent: boolean;
+	byPrefix: boolean;
+};
+
 export function createAdapter({
-	projectsDir = path.join(os.homedir(), ".claude", "projects"),
-}: {
+	home = os.homedir(),
+	git,
+	projectsDir = path.join(home, ".claude", "projects"),
+}: WorkspaceOptions & {
 	projectsDir?: string;
 } = {}): Adapter {
 	const targetOf = createTargetResolver(projectsDir);
@@ -168,18 +188,20 @@ export function createAdapter({
 	// parent session and with no prompt.
 	function readTranscript(
 		repo: RepoRoot,
-		file: string,
-		session: NativeRef,
-		isSubagent: boolean,
+		workspaces: Workspaces,
+		{ file, session: nativeId, isSubagent, byPrefix }: Transcript,
 	): { events: SourceEvent[]; skipped: number } {
+		const session: NativeRef = { source: "claude", nativeId };
 		const events: SourceEvent[] = [];
 		let skipped = 0;
+		let cwd: string | null = null;
 		let at: Iso | null = null;
 		let branch: string | null = null;
 		let title: string | null = null;
 		let prompt: NativeRef | null = null;
 
-		for (const raw of fs.readFileSync(file, "utf8").split("\n")) {
+		const text = fs.readFileSync(path.join(projectsDir, file), "utf8");
+		for (const raw of text.split("\n")) {
 			if (raw.trim() === "") continue;
 			const parsed = parseLine(raw);
 			if (parsed === null) {
@@ -187,6 +209,7 @@ export function createAdapter({
 				continue;
 			}
 			const { line, known } = parsed;
+			cwd ??= line.cwd ?? null;
 			at ??= line.timestamp ?? null;
 			if (branch === null && line.gitBranch) branch = line.gitBranch;
 			if (known === null) continue;
@@ -213,7 +236,9 @@ export function createAdapter({
 							: undefined;
 					if (tool === undefined) continue;
 					const input = tool.safeParse(block.input);
-					const target = input.success ? targetOf(repo, input.data.file) : null;
+					const target = input.success
+						? targetOf(workspaces, input.data.file)
+						: null;
 					if (!input.success || target === null || !block.id) {
 						skipped++;
 						continue;
@@ -231,6 +256,10 @@ export function createAdapter({
 				}
 			}
 		}
+		// A folder found by the t3code prefix may belong to a repo whose name
+		// starts with this one's, such as `demo-web` for `demo`.
+		if (byPrefix && cwd !== null && workspaces.relativePath(cwd) === null)
+			return { events: [], skipped: 0 };
 		if (!isSubagent && at !== null)
 			events.unshift({
 				kind: "session",
@@ -246,52 +275,61 @@ export function createAdapter({
 	return {
 		source: "claude",
 		async read({ repo, cursor }) {
-			const dir = path.join(projectsDir, repo.replace(/[/.]/g, "-"));
-			const entries = fs.existsSync(dir)
-				? fs.readdirSync(dir, { withFileTypes: true })
-				: [];
-			entries.sort((a, b) => a.name.localeCompare(b.name));
-			const sessions = entries
-				.filter((e) => e.isFile() && e.name.endsWith(".jsonl"))
-				.map((e) => ({
-					file: e.name,
-					session: e.name.slice(0, -".jsonl".length),
-					isSubagent: false,
-				}));
-			const subagents = entries
-				.filter((e) => e.isDirectory())
-				.flatMap((e) => {
-					const sub = path.join(dir, e.name, "subagents");
-					if (!fs.existsSync(sub)) return [];
-					return fs
-						.readdirSync(sub)
-						.filter((name) => name.endsWith(".jsonl"))
+			const workspaces = await readWorkspaces(repo, { home, git });
+			const slugs = new Set(workspaces.roots.map(slugOf));
+			// A removed t3code worktree leaves its project folder behind.
+			const t3Prefix = `${slugOf(workspaces.t3Worktrees)}-`;
+			const folders = fs.existsSync(projectsDir)
+				? fs
+						.readdirSync(projectsDir)
+						.filter((name) => slugs.has(name) || name.startsWith(t3Prefix))
 						.sort()
-						.map((name) => ({
-							file: path.join(e.name, "subagents", name),
-							session: e.name,
-							isSubagent: true,
-						}));
+				: [];
+			const transcripts = folders.flatMap((folder): Transcript[] => {
+				const byPrefix = !slugs.has(folder);
+				const entries = fs.readdirSync(path.join(projectsDir, folder), {
+					withFileTypes: true,
 				});
-			const transcripts = [...sessions, ...subagents];
+				entries.sort((a, b) => a.name.localeCompare(b.name));
+				const sessions = entries
+					.filter((e) => e.isFile() && e.name.endsWith(".jsonl"))
+					.map((e) => ({
+						file: path.join(folder, e.name),
+						session: e.name.slice(0, -".jsonl".length),
+						isSubagent: false,
+						byPrefix,
+					}));
+				const subagents = entries
+					.filter((e) => e.isDirectory())
+					.flatMap((e) => {
+						const sub = path.join(folder, e.name, "subagents");
+						if (!fs.existsSync(path.join(projectsDir, sub))) return [];
+						return fs
+							.readdirSync(path.join(projectsDir, sub))
+							.filter((name) => name.endsWith(".jsonl"))
+							.sort()
+							.map((name) => ({
+								file: path.join(sub, name),
+								session: e.name,
+								isSubagent: true,
+								byPrefix,
+							}));
+					});
+				return [...sessions, ...subagents];
+			});
 
 			const seen = parseCursor(cursor);
 			const next: Cursor = {};
 			const events: SourceEvent[] = [];
 			let skipped = 0;
-			for (const { file, session, isSubagent } of transcripts) {
-				const full = path.join(dir, file);
+			for (const transcript of transcripts) {
+				const { file } = transcript;
 				// Stat before reading, so a write that lands mid-read is picked up next time.
-				const { size, mtimeMs } = fs.statSync(full);
+				const { size, mtimeMs } = fs.statSync(path.join(projectsDir, file));
 				next[file] = { size, mtimeMs };
 				const prev = seen[file];
 				if (prev?.size === size && prev.mtimeMs === mtimeMs) continue;
-				const result = readTranscript(
-					repo,
-					full,
-					{ source: "claude", nativeId: session },
-					isSubagent,
-				);
+				const result = readTranscript(repo, workspaces, transcript);
 				events.push(...result.events);
 				skipped += result.skipped;
 			}

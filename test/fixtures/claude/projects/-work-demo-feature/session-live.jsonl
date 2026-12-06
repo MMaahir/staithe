@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"Document the version route."},"uuid":"pw1","timestamp":"2026-11-22T08:00:00.000Z","cwd":"/work/demo-feature","sessionId":"session-live","gitBranch":"feature/routes"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_live_write","name":"Write","input":{"file_path":"/work/demo-feature/docs/routes.md","content":"# Routes\n"}}]},"uuid":"aw1","timestamp":"2026-11-22T08:01:00.000Z","cwd":"/work/demo-feature","sessionId":"session-live","gitBranch":"feature/routes"}

@@ -1,6 +1,6 @@
-import os from "node:os";
 import path from "node:path";
-import { type EditTarget, RepoPath, type RepoRoot } from "../domain/events.ts";
+import { type EditTarget, RepoPath } from "../domain/events.ts";
+import type { Workspaces } from "./worktrees.ts";
 
 type OutsideRole = Extract<EditTarget, { kind: "outside" }>["role"];
 const scratchDirs = ["/tmp", "/private/tmp", "/var/folders"];
@@ -10,12 +10,10 @@ export function isUnder(dir: string, file: string): boolean {
 	return rel !== "" && rel.split(path.sep)[0] !== ".." && !path.isAbsolute(rel);
 }
 
-// Resolves the file an edit touched to a repo path, or to an outside path with
-// its role. Every agent adapter uses this, so one edit seen by two harnesses
-// gets the same target.
-export function createTargetResolver(
-	projectsDir = path.join(os.homedir(), ".claude", "projects"),
-) {
+// Resolves the file an edit touched to a repo path when it is in one of the
+// repo's workspaces, or else to an outside path with its role. Every agent
+// adapter uses this, so one edit seen by two harnesses gets the same target.
+export function createTargetResolver(projectsDir: string) {
 	const plansDir = path.join(path.dirname(projectsDir), "plans");
 
 	function roleOf(absPath: string): OutsideRole {
@@ -31,13 +29,11 @@ export function createTargetResolver(
 		return "other";
 	}
 
-	return (repo: RepoRoot, file: string): EditTarget | null => {
+	return (workspaces: Workspaces, file: string): EditTarget | null => {
 		if (!path.isAbsolute(file)) return null;
 		const absPath = path.normalize(file);
-		if (isUnder(repo, absPath)) {
-			const repoPath = RepoPath.safeParse(path.relative(repo, absPath));
-			if (repoPath.success) return { kind: "repo", path: repoPath.data };
-		}
+		const repoPath = RepoPath.safeParse(workspaces.relativePath(absPath));
+		if (repoPath.success) return { kind: "repo", path: repoPath.data };
 		return { kind: "outside", absPath, role: roleOf(absPath) };
 	};
 }
