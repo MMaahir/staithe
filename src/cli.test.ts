@@ -21,6 +21,8 @@ test("--help lists every command", () => {
 	assert.equal(result.status, 0);
 	assert.match(result.stdout, /map infer <repo>/);
 	assert.match(result.stdout, /map check <repo>/);
+	assert.match(result.stdout, /ingest \[<repo>\]/);
+	assert.match(result.stdout, /serve \[--port <n>\]/);
 });
 
 test("an unknown argument exits with code 2 and prints usage", () => {

@@ -56,6 +56,7 @@ test("sessions linked through shared edits merge into the earliest preferred one
 			at: "2026-11-20T09:00:00.000Z",
 			title: "Parent thread",
 			branch: null,
+			pullRequests: [],
 		},
 		{
 			ref: ref("t3", "unrelated"),
@@ -63,6 +64,7 @@ test("sessions linked through shared edits merge into the earliest preferred one
 			at: "2026-11-20T10:00:00.000Z",
 			title: "Unrelated thread",
 			branch: null,
+			pullRequests: [],
 		},
 	]);
 	assert.deepEqual(
