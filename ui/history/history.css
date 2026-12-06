@@ -1,0 +1,299 @@
+:root {
+	--direct: #a87a12;
+	--history-label: 260px;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--direct: #d8b25a;
+	}
+}
+
+/* The Map and History switch reuses the window picker's look, without its push to the right. */
+.windows.tabs {
+	margin: 0;
+}
+
+.history {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	background: var(--surface);
+}
+
+.history[hidden] {
+	display: none;
+}
+
+.history-bar {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 12px 24px;
+	min-height: 44px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg);
+}
+
+.history-legend {
+	display: flex;
+	gap: 16px;
+	margin: 0 0 0 auto;
+	padding: 0;
+	list-style: none;
+	color: var(--muted);
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.history-legend li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.history-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding-bottom: 24px;
+}
+
+.history-axis,
+.history-row {
+	display: grid;
+	grid-template-columns: var(--history-label) 1fr;
+}
+
+.history-axis {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	height: 30px;
+	background: var(--surface);
+	border-bottom: 1px solid var(--line);
+}
+
+.history-track {
+	position: relative;
+	min-width: 0;
+}
+
+/* Marks, ticks, and gridlines share this box, so its width is the scale the layout uses. */
+.history-scale {
+	position: relative;
+	height: 100%;
+	margin: 0 20px 0 16px;
+}
+
+.tick {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	display: flex;
+	align-items: center;
+	padding-left: 5px;
+	border-left: 1px solid var(--line);
+	color: var(--muted);
+	font-size: 11px;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.history-rows {
+	position: relative;
+}
+
+/* Drawn once behind every row, so the lines run unbroken past the layer headings. */
+.history-grid {
+	position: absolute;
+	inset: 0 0 0 var(--history-label);
+	border-left: 1px solid var(--line);
+	pointer-events: none;
+}
+
+.history-axis .history-track {
+	border-left: 1px solid var(--line);
+}
+
+.gridline {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 1px;
+	background: var(--line);
+	opacity: 0.6;
+}
+
+.history-layer {
+	margin: 0;
+	padding: 12px 24px 4px;
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.07em;
+	color: var(--faint);
+}
+
+.history-row {
+	border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.history-row:hover {
+	background: color-mix(in srgb, var(--hover) 70%, transparent);
+}
+
+.history-label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 0 14px 0 24px;
+}
+
+.history-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 500;
+}
+
+.history-label .count {
+	margin-left: auto;
+	color: var(--faint);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.history-row.quiet .history-name {
+	color: var(--faint);
+	font-weight: 400;
+}
+
+.history-row.unmapped .history-name {
+	color: var(--warn);
+}
+
+/* Marks. The button is a lane tall for an easy target; ::before draws the mark. */
+
+.pr.open {
+	--mark: var(--open);
+}
+
+.pr.merged {
+	--mark: var(--merged);
+}
+
+.pr.closed {
+	--mark: var(--closed);
+}
+
+.branch {
+	--mark: var(--accent);
+	--mark-fill: var(--accent-soft);
+}
+
+.direct {
+	--mark: var(--direct);
+}
+
+.mark {
+	position: absolute;
+	height: 14px;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+	transition: opacity 120ms;
+}
+
+.mark::before,
+.swatch {
+	content: "";
+	display: block;
+	box-sizing: border-box;
+	height: 9px;
+	border-radius: 3px;
+	background: var(--mark-fill, var(--mark));
+	border: 1.5px solid var(--mark);
+}
+
+.mark::before {
+	margin-top: 2.5px;
+}
+
+.swatch {
+	width: 16px;
+}
+
+.mark.dot::before {
+	width: 9px;
+	margin-left: -0.5px;
+	border-radius: 50%;
+}
+
+/* Began before the window: the bar fades in from the left edge. */
+.mark.clipped::before {
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+	mask-image: linear-gradient(to right, transparent, #000 14px);
+}
+
+.mark:hover,
+.mark:focus-visible,
+.mark.lit {
+	z-index: 2;
+}
+
+.mark:focus-visible {
+	outline: none;
+}
+
+.mark:hover::before,
+.mark:focus-visible::before,
+.mark.lit::before {
+	box-shadow:
+		0 0 0 1.5px var(--surface),
+		0 0 0 3px var(--mark);
+}
+
+.mark.dim {
+	opacity: 0.18;
+}
+
+.history-tip {
+	position: fixed;
+	z-index: 10;
+	transform: translate(-50%, -100%);
+	display: grid;
+	gap: 2px;
+	max-width: 320px;
+	padding: 8px 11px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+	pointer-events: none;
+}
+
+.history-tip.below {
+	transform: translate(-50%, 0);
+}
+
+.history-tip-title {
+	font-weight: 600;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.history-tip-title .number {
+	margin-right: 6px;
+	font-weight: 400;
+}
+
+.history-tip-meta {
+	color: var(--muted);
+	font-size: 12px;
+}
