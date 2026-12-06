@@ -1,5 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { createEventHub, type EventHub } from "./events.ts";
 import { BadRequest, type Context, type Reply, routes } from "./routes.ts";
 import { staticFile, UI_DIST } from "./static.ts";
 
@@ -30,13 +31,18 @@ function dispatch(context: Context, method: string, rawUrl: string): Reply {
 	return { status: 404, body: { error: `No route for ${pathname}.` } };
 }
 
-/** Serves the JSON API under /api and the built UI at every other path, on localhost. Port 0 picks a free port. */
+/** Serves the JSON API under /api, change messages at /api/events, and the built UI at every other path, on localhost. Port 0 picks a free port. */
 export function startServer(
 	context: Context,
 	port: number,
-): Promise<{ url: string; server: http.Server }> {
+): Promise<{ url: string; server: http.Server; events: EventHub }> {
+	const events = createEventHub();
 	const server = http.createServer((req, res) => {
 		const { pathname } = new URL(req.url ?? "/", "http://localhost");
+		if (req.method === "GET" && pathname === "/api/events") {
+			events.attach(req, res);
+			return;
+		}
 		if (req.method === "GET" && !pathname.startsWith("/api/")) {
 			const file = staticFile(UI_DIST, pathname);
 			res.writeHead(file.status, { "content-type": file.type });
@@ -61,7 +67,7 @@ export function startServer(
 		server.once("error", reject);
 		server.listen(port, "127.0.0.1", () => {
 			const { port: bound } = server.address() as AddressInfo;
-			resolve({ url: `http://127.0.0.1:${bound}`, server });
+			resolve({ url: `http://127.0.0.1:${bound}`, server, events });
 		});
 	});
 }
