@@ -99,7 +99,7 @@ test("emits one edit per path of each completed file change", async () => {
 			],
 			[
 				"exec-c1:/tmp/scratch/notes.md",
-				{ kind: "outside", absPath: "/tmp/scratch/notes.md", role: "other" },
+				{ kind: "outside", absPath: "/tmp/scratch/notes.md", role: "scratch" },
 				"msg_c1",
 				"2026-11-30T10:02:01.100Z",
 			],
@@ -222,6 +222,18 @@ test("a second read with the cursor skips unchanged files", async () => {
 	);
 });
 
+test("a cursor written before worktree sessions counted rereads every session", async () => {
+	const dir = copyFixtures();
+	const adapter = createAdapter({ codexHome: dir });
+	const first = await adapter.read({ repo: demo, cursor: null });
+	const { files } = JSON.parse(first.cursor ?? "{}");
+	const second = await adapter.read({
+		repo: demo,
+		cursor: JSON.stringify(files),
+	});
+	assert.deepEqual(second.events, first.events);
+});
+
 test("a renamed thread rereads every session to update its title", async () => {
 	const dir = copyFixtures();
 	const adapter = createAdapter({ codexHome: dir });
@@ -237,6 +249,34 @@ test("a renamed thread rereads every session to update its title", async () => {
 			[CURRENT, "Block LAN traffic"],
 			[SUB, "Health check"],
 			[OLD, null],
+		],
+	);
+});
+
+// A home and a git that list one live worktree, `/work/demo-feature`.
+const withWorktrees = {
+	home: "/home/dev",
+	git: async () => "worktree /work/demo\n\nworktree /work/demo-feature\n",
+};
+
+test("reads sessions from live and removed worktrees and files their edits under the repo", async () => {
+	const { events } = await createAdapter({
+		codexHome: fixtures,
+		...withWorktrees,
+	}).read({ repo: demo, cursor: null });
+	const sessions = ofKind(events, "session").map((s) => s.ref.nativeId);
+	assert.ok(sessions.includes("0190c0de-0000-7000-8000-000000000006"));
+	assert.ok(sessions.includes("0190c0de-0000-7000-8000-000000000007"));
+	// A t3code worktree of `demo-web` is another repo.
+	assert.ok(!sessions.includes("0190c0de-0000-7000-8000-000000000008"));
+	assert.deepEqual(
+		ofKind(events, "edit")
+			.filter((e) => /^exec-[wg]1:/.test(e.ref.nativeId))
+			.map((e) => e.target),
+		[
+			{ kind: "repo", path: "packages/api/src/version.ts" },
+			{ kind: "outside", absPath: "/home/dev/notes/routes.txt", role: "other" },
+			{ kind: "repo", path: "ansible/requirements.yml" },
 		],
 	);
 });

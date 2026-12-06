@@ -6,16 +6,24 @@ import {
 	type EditTarget,
 	Iso,
 	type NativeRef,
-	RepoPath,
 	type RepoRoot,
 	type SourceEvent,
 } from "../domain/events.ts";
 import type { Adapter } from "./adapter.ts";
+import { createTargetResolver } from "./targets.ts";
+import {
+	readWorkspaces,
+	type WorkspaceOptions,
+	type Workspaces,
+} from "./worktrees.ts";
 
 const Stamp = z.object({ size: z.number(), mtimeMs: z.number() });
 type Stamp = z.infer<typeof Stamp>;
-const Cursor = z.record(z.string(), Stamp);
-type Cursor = z.infer<typeof Cursor>;
+const Stamps = z.record(z.string(), Stamp);
+type Stamps = z.infer<typeof Stamps>;
+// The stamps sit under `files` so that a cursor from before worktree sessions
+// counted fails to parse, and the sessions it skipped are read again.
+const Cursor = z.object({ files: Stamps });
 
 const Envelope = z.object({
 	type: z.string(),
@@ -160,28 +168,18 @@ function parseRecord(line: string): CodexRecord | "malformed" | null {
 	return record.success ? record.data : "malformed";
 }
 
-function relativeInside(repo: RepoRoot, file: string): string | null {
-	const rel = path.relative(repo, file);
-	return rel.split(path.sep)[0] === ".." || path.isAbsolute(rel) ? null : rel;
-}
-
-function targetOf(repo: RepoRoot, absPath: string): EditTarget {
-	const rel = relativeInside(repo, absPath);
-	return rel
-		? { kind: "repo", path: RepoPath.parse(rel) }
-		: { kind: "outside", absPath, role: "other" };
-}
-
 function readSession(
 	text: string,
 	repo: RepoRoot,
+	workspaces: Workspaces,
+	targetOf: (absPath: string) => EditTarget | null,
 	titles: Map<string, string>,
 ): { events: SourceEvent[]; skipped: number } {
 	const lines = text.split("\n");
 	const meta = parseRecord(lines[0] ?? "");
 	if (meta === null || meta === "malformed" || meta.kind !== "meta")
 		return { events: [], skipped: 1 };
-	if (relativeInside(repo, meta.cwd) === null)
+	if (workspaces.relativePath(meta.cwd) === null)
 		return { events: [], skipped: 0 };
 
 	const session: NativeRef = { source: "codex", nativeId: meta.id };
@@ -217,7 +215,12 @@ function readSession(
 				text,
 			});
 		} else if (record?.kind === "change") {
-			for (const { absPath, diff } of record.files)
+			for (const { absPath, diff } of record.files) {
+				const target = targetOf(absPath);
+				if (target === null) {
+					skipped++;
+					continue;
+				}
 				events.push({
 					kind: "edit",
 					repo,
@@ -225,9 +228,10 @@ function readSession(
 					ref: { source: "codex", nativeId: `${record.id}:${absPath}` },
 					session,
 					prompt,
-					target: targetOf(repo, absPath),
+					target,
 					diff,
 				});
+			}
 		}
 	}
 	return { events, skipped };
@@ -280,20 +284,25 @@ async function readTitles(
 	return { titles, skipped };
 }
 
-function parseCursor(cursor: string | null): Cursor {
+function parseCursor(cursor: string | null): Stamps {
 	if (cursor === null) return {};
 	const parsed = Cursor.safeParse(parseJsonOr(cursor));
-	return parsed.success ? parsed.data : {};
+	return parsed.success ? parsed.data.files : {};
 }
 
 const sameStamp = (a: Stamp | undefined, b: Stamp | undefined): boolean =>
 	a?.size === b?.size && a?.mtimeMs === b?.mtimeMs;
 
 export function createAdapter({
-	codexHome = path.join(os.homedir(), ".codex"),
-}: {
+	home = os.homedir(),
+	git,
+	codexHome = path.join(home, ".codex"),
+}: WorkspaceOptions & {
 	codexHome?: string;
 } = {}): Adapter {
+	const resolveTarget = createTargetResolver(
+		path.join(home, ".claude", "projects"),
+	);
 	// Codex moves a session file into archived_sessions when its thread is archived.
 	const sessionDirs = ["sessions", "archived_sessions"].map((d) =>
 		path.join(codexHome, d),
@@ -303,8 +312,10 @@ export function createAdapter({
 	return {
 		source: "codex",
 		async read({ repo, cursor }) {
+			const workspaces = await readWorkspaces(repo, { home, git });
+			const targetOf = (absPath: string) => resolveTarget(workspaces, absPath);
 			const previous = parseCursor(cursor);
-			const next: Cursor = {};
+			const next: Stamps = {};
 			const indexStamp = await stampOf(indexFile);
 			if (indexStamp) next[indexFile] = indexStamp;
 			// A renamed thread changes only the index, so every session is read again.
@@ -324,12 +335,14 @@ export function createAdapter({
 				const result = readSession(
 					await fs.readFile(file, "utf8"),
 					repo,
+					workspaces,
+					targetOf,
 					titles,
 				);
 				events.push(...result.events);
 				skipped += result.skipped;
 			}
-			return { events, cursor: JSON.stringify(next), skipped };
+			return { events, cursor: JSON.stringify({ files: next }), skipped };
 		},
 	};
 }

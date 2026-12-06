@@ -10,7 +10,8 @@ import {
 	type SourceEvent,
 } from "../domain/events.ts";
 import type { Adapter } from "./adapter.ts";
-import { createTargetResolver, isUnder } from "./targets.ts";
+import { createTargetResolver } from "./targets.ts";
+import { readWorkspaces, type WorkspaceOptions } from "./worktrees.ts";
 
 export class T3SchemaError extends Error {}
 
@@ -104,21 +105,21 @@ function checkSchema(db: DatabaseSync, file: string): void {
 }
 
 export function createAdapter({
-	databasePath = path.join(os.homedir(), ".t3", "userdata", "statev2.sqlite"),
-}: {
+	home = os.homedir(),
+	git,
+	databasePath = path.join(home, ".t3", "userdata", "statev2.sqlite"),
+}: WorkspaceOptions & {
 	databasePath?: string;
 } = {}): Adapter {
-	const worktreesDir = path.join(
-		path.dirname(path.dirname(databasePath)),
-		"worktrees",
-	);
-	const targetOf = createTargetResolver();
+	const targetOf = createTargetResolver(path.join(home, ".claude", "projects"));
 
 	return {
 		source: "t3",
 		async read({ repo }) {
 			if (!fs.existsSync(databasePath))
 				return { events: [], cursor: null, skipped: 0 };
+			// Agents in a t3code worktree write to its folder, not the repo's.
+			const workspaces = await readWorkspaces(repo, { home, git });
 			const db = new DatabaseSync(databasePath, { readOnly: true });
 			try {
 				checkSchema(db, databasePath);
@@ -181,17 +182,6 @@ export function createAdapter({
 					}
 				}
 
-				// Agents in a t3code worktree write to
-				// <worktrees>/<repo name>/<worktree name>/<repo path>.
-				const repoWorktrees = path.join(worktreesDir, path.basename(repo));
-				const inRepo = (file: string): string => {
-					if (!isUnder(repoWorktrees, file)) return file;
-					const [, ...rest] = path
-						.relative(repoWorktrees, file)
-						.split(path.sep);
-					return rest.length === 0 ? file : path.join(repo, ...rest);
-				};
-
 				// No ORDER BY: sorting by ordinal makes SQLite walk every turn item
 				// of each thread, payloads included, instead of using the
 				// (thread_id, type) index. On a cold cache that is 1.4 s, not 0.13 s.
@@ -206,7 +196,7 @@ export function createAdapter({
 					const row = FileChangeRow.safeParse(raw);
 					const change = row.success ? row.data.payload_json : null;
 					const target =
-						change === null ? null : targetOf(repo, inRepo(change.fileName));
+						change === null ? null : targetOf(workspaces, change.fileName);
 					if (!row.success || change === null || target === null) {
 						skipped++;
 						continue;
