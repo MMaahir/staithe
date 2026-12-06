@@ -562,6 +562,7 @@ type Load =
 
 export function ChangeSetView({
 	id,
+	refreshKey,
 	layout,
 	map,
 	defaultBranch,
@@ -569,6 +570,7 @@ export function ChangeSetView({
 	onPickComponent,
 }: {
 	id: string;
+	refreshKey: number;
 	layout: Layout | null;
 	map: SystemMap | null;
 	defaultBranch: string;
@@ -576,9 +578,13 @@ export function ChangeSetView({
 	onPickComponent(id: string): void;
 }) {
 	const [load, setLoad] = useState<Load>({ status: "loading" });
+	const loadedId = useRef<string | null>(null);
 	useEffect(() => {
 		const abort = new AbortController();
-		setLoad({ status: "loading" });
+		// A live refresh of the same change set keeps it on screen until the new data arrives.
+		if (loadedId.current !== id) setLoad({ status: "loading" });
+		loadedId.current = id;
+		void refreshKey;
 		fetchChangeSet(id, abort.signal).then(
 			(detail) => {
 				if (!abort.signal.aborted) setLoad({ status: "ok", detail });
@@ -589,7 +595,7 @@ export function ChangeSetView({
 			},
 		);
 		return () => abort.abort();
-	}, [id]);
+	}, [id, refreshKey]);
 
 	const detail = load.status === "ok" ? load.detail : null;
 	useEffect(() => {

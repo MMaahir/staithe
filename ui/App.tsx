@@ -8,6 +8,7 @@ import {
 } from "./api.ts";
 import { ChangeSetList } from "./ChangeSetList.tsx";
 import { ChangeSetView } from "./change-set/ChangeSetView.tsx";
+import { useLive } from "./live.ts";
 import { type Layout, layoutMap } from "./map/layout.ts";
 import { MapView } from "./map/MapView.tsx";
 import { activeChangeSet, groupChangeSets } from "./map/selection.ts";
@@ -106,6 +107,7 @@ export function App() {
 	const [load, setLoad] = useState<Load>({ status: "loading" });
 	const [hover, setHover] = useState<string | null>(null);
 	const [showEmptyBranches, setShowEmptyBranches] = useState(false);
+	const [liveTick, setLiveTick] = useState(0);
 	const respondedAt = useRef<number | null>(null);
 	const measured = useRef(false);
 	// The change set the current history entry shows, so opening one adds an entry.
@@ -143,6 +145,11 @@ export function App() {
 		repos?.find((r) => r.map.status === "ok") ??
 		repos?.[0] ??
 		null;
+
+	useLive(repo?.id ?? null, () => {
+		setLiveTick((tick) => tick + 1);
+		fetchRepos().then(setRepos, (e: Error) => setReposError(e.message));
+	});
 
 	useEffect(() => {
 		if (repo === null) return;
@@ -274,6 +281,7 @@ export function App() {
 			{route.changeSet !== null && (
 				<ChangeSetView
 					id={route.changeSet}
+					refreshKey={liveTick}
 					layout={load.status === "ok" ? load.layout : null}
 					map={map}
 					defaultBranch={repo?.defaultBranch ?? "main"}
