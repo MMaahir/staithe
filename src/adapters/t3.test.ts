@@ -133,7 +133,7 @@ test("emits file changes keyed by tool call id, with worktree paths mapped to th
 				session: "thread-firewall",
 				prompt: "msg-log",
 				target: { kind: "outside", absPath: "/tmp/probe.sh", role: "scratch" },
-				diff: "+nft list ruleset\n",
+				diff: null,
 			},
 		],
 	);

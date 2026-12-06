@@ -94,3 +94,20 @@ test("writing in either order, or twice, gives the same merge", () => {
 		forward.uniqueEdits({ repo }),
 	);
 });
+
+test("a merged edit with no diff of its own takes the diff another source recorded", () => {
+	using store = openStore({ file: ":memory:" });
+	const withDiff = SourceEvent.parse({
+		...edit("claude", "toolu_9", "c-session", "2026-11-20T09:01:00Z"),
+		diff: "@@ -1 +1 @@\n-old\n+new\n",
+	});
+	store.write([
+		session("t3", "z-parent", "2026-11-20T09:00:00Z", "Parent thread"),
+		session("claude", "c-session", "2026-11-20T09:00:01Z", "Claude title"),
+		edit("t3", "toolu_9", "z-parent", "2026-11-20T09:01:00Z"),
+		withDiff,
+	]);
+	const [only] = store.uniqueEdits({ repo });
+	assert.equal(only?.ref.source, "t3");
+	assert.equal(only?.diff, "@@ -1 +1 @@\n-old\n+new\n");
+});
