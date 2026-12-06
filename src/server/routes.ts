@@ -79,6 +79,14 @@ export const routes: Route[] = [
 		}),
 	},
 	{
+		pattern: /^\/api\/repos\/([^/]+)\/map$/,
+		handle(context, [repoId = ""]) {
+			const repo = context.repos.find((r) => r.id === repoId);
+			if (repo === undefined) return notFound(`repo "${repoId}"`);
+			return { status: 200, body: loadMap(repo.mapFile) };
+		},
+	},
+	{
 		pattern: /^\/api\/repos\/([^/]+)\/change-sets$/,
 		handle(context, [repoId = ""], query) {
 			const from = bound(query, "from");
