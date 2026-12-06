@@ -2,6 +2,27 @@
 
 This plan builds the design in [`docs/design/architecture-sketch.md`](design/architecture-sketch.md). Staithe v1 is one local process that reads agent history from t3code, Claude Code, and Codex for many repos. It reads PRs and issues from GitHub and commits from git. The UI shows which PRs touched which parts of an agent-inferred system map, and opens a PR to show its sessions, prompts, and diffs. The web UI runs on localhost.
 
+## Status
+
+The plan's PRs are open on GitHub as one stack, each based on the one before. GitHub numbers differ from plan numbers because the design docs took #1, and PRs 3 to 8 landed in the order they finished.
+
+| Plan PR                   | GitHub                                            | Branch          | State       |
+| ------------------------- | ------------------------------------------------- | --------------- | ----------- |
+| Design docs               | [#1](https://github.com/MMaahir/staithe/pull/1)   | `design`        | open        |
+| 1                         | [#2](https://github.com/MMaahir/staithe/pull/2)   | `pr-1-scaffold` | open        |
+| 2                         | [#3](https://github.com/MMaahir/staithe/pull/3)   | `pr-2-index`    | open        |
+| 3                         | [#4](https://github.com/MMaahir/staithe/pull/4)   | `pr-3-git`      | open        |
+| 4                         | [#5](https://github.com/MMaahir/staithe/pull/5)   | `pr-4-claude`   | open        |
+| 7                         | [#6](https://github.com/MMaahir/staithe/pull/6)   | `pr-7-github`   | open        |
+| 8                         | [#7](https://github.com/MMaahir/staithe/pull/7)   | `pr-8-map`      | open        |
+| 6                         | [#8](https://github.com/MMaahir/staithe/pull/8)   | `pr-6-codex`    | open        |
+| 5                         | [#9](https://github.com/MMaahir/staithe/pull/9)   | `pr-5-t3`       | open        |
+| Worktree sessions (added) | [#10](https://github.com/MMaahir/staithe/pull/10) | `pr-worktrees`  | open        |
+| 9                         | [#11](https://github.com/MMaahir/staithe/pull/11) | `pr-9-server`   | open        |
+| 10                        | not opened                                        | `pr-10-ui-map`  | in progress |
+
+To continue: check out the top branch, run `pnpm install && pnpm check`, then build the next plan PR from its section below. Stack each new branch on the previous one. Live checks pass `--index <temp file>` and `--maps <temp dir>` so nothing is written into user repos. Screenshots stay out of git because they show real prompts.
+
 ## PRs in landing order
 
 | PR  | Change                                               | Depends on | Review gate |
