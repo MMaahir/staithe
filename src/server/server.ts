@@ -38,19 +38,31 @@ export function startServer(
 	port: number,
 ): Promise<{ url: string; server: http.Server }> {
 	const server = http.createServer((req, res) => {
-		const { pathname } = new URL(req.url ?? "/", "http://localhost");
-		if (req.method === "GET" && pathname === "/api/events") {
-			events.attach(req, res);
-			return;
-		}
-		if (req.method === "GET" && !pathname.startsWith("/api/")) {
-			const file = staticFile(UI_DIST, pathname);
-			res.writeHead(file.status, { "content-type": file.type });
-			res.end(file.body);
-			return;
-		}
+		const sendJson = ({ status, body }: Reply) => {
+			res.writeHead(status, {
+				"content-type": "application/json; charset=utf-8",
+			});
+			res.end(JSON.stringify(body));
+		};
+		// A path such as "//a:99999/" reads as a URL with a bad host. Throwing
+		// here, outside any handler, would stop the whole server.
+		const pathname = URL.parse(req.url ?? "/", "http://localhost")?.pathname;
+		if (pathname === undefined)
+			return sendJson({ status: 400, body: { error: "Invalid URL." } });
+		// Everything below runs inside the try: an error that escapes it
+		// would stop the server, not just fail this request.
 		let reply: Reply;
 		try {
+			if (req.method === "GET" && pathname === "/api/events") {
+				events.attach(req, res);
+				return;
+			}
+			if (req.method === "GET" && !pathname.startsWith("/api/")) {
+				const file = staticFile(UI_DIST, pathname);
+				res.writeHead(file.status, { "content-type": file.type });
+				res.end(file.body);
+				return;
+			}
 			reply = dispatch(context, req.method ?? "GET", req.url ?? "/");
 		} catch (error) {
 			reply = {
@@ -58,10 +70,7 @@ export function startServer(
 				body: { error: error instanceof Error ? error.message : String(error) },
 			};
 		}
-		res.writeHead(reply.status, {
-			"content-type": "application/json; charset=utf-8",
-		});
-		res.end(JSON.stringify(reply.body));
+		sendJson(reply);
 	});
 	return new Promise((resolve, reject) => {
 		server.once("error", reject);
