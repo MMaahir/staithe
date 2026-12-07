@@ -15,6 +15,10 @@ const TYPES: Record<string, string> = {
 	".woff2": "font/woff2",
 };
 
+// Read errors that mean the path names no file. "/index.html/x.js" gives
+// ENOTDIR and a name over 255 bytes gives ENAMETOOLONG.
+const NOT_A_FILE = new Set(["ENOENT", "EISDIR", "ENOTDIR", "ENAMETOOLONG"]);
+
 export type StaticReply = {
 	status: number;
 	type: string;
@@ -31,8 +35,8 @@ export function staticFile(dist: string, pathname: string): StaticReply {
 	try {
 		return { status: 200, type, body: fs.readFileSync(file) };
 	} catch (error) {
-		const code = (error as NodeJS.ErrnoException).code;
-		if (code !== "ENOENT" && code !== "EISDIR") throw error;
+		const code = (error as NodeJS.ErrnoException).code ?? "";
+		if (!NOT_A_FILE.has(code)) throw error;
 		if (relative === "index.html")
 			return {
 				status: 404,
