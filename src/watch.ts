@@ -88,11 +88,25 @@ export function watchSources({
 	let closed = false;
 	let githubAt = Date.now();
 
-	// Where each Claude Code project folder, Codex session file, and t3code
-	// workspace leads: a repo root, or null for a folder outside any repo.
-	const claudeRoots = new Map<string, RepoRoot | null>();
-	const codexRoots = new Map<string, RepoRoot | null>();
-	const t3Roots = new Map<string, RepoRoot | null>();
+	// The repo each Claude Code project folder, Codex session file, and t3code
+	// workspace leads to. A folder outside any repo is not kept, because an
+	// agent can run `git init` in it, so its next change looks it up again.
+	const claudeRoots = new Map<string, RepoRoot>();
+	const codexRoots = new Map<string, RepoRoot>();
+	const t3Roots = new Map<string, RepoRoot>();
+
+	async function rootOf(
+		cache: Map<string, RepoRoot>,
+		key: string,
+		dirOf: () => string | null,
+	): Promise<RepoRoot | null> {
+		const cached = cache.get(key);
+		if (cached !== undefined) return cached;
+		const dir = dirOf();
+		const root = dir === null ? null : await mainRepoRoot(dir);
+		if (root !== null) cache.set(key, root);
+		return root;
+	}
 
 	function watch(
 		dir: string,
@@ -165,12 +179,8 @@ export function watchSources({
 	async function claudeFolderRoots(file: string): Promise<RepoRoot[]> {
 		const [folder] = path.relative(dirs.claudeProjects, file).split(path.sep);
 		if (folder === undefined || folder === "" || folder === "..") return [];
-		if (!claudeRoots.has(folder)) {
-			const cwd = claudeCwd(file);
-			if (cwd !== null) claudeRoots.set(folder, await mainRepoRoot(cwd));
-		}
-		const root = claudeRoots.get(folder);
-		if (root !== undefined && root !== null) return [root];
+		const root = await rootOf(claudeRoots, folder, () => claudeCwd(file));
+		if (root !== null) return [root];
 		// The folder it ran in is gone, as a removed t3code worktree's is. Its
 		// name still starts with the repo's or the t3code worktree folder's.
 		return context.repos
@@ -183,15 +193,6 @@ export function watchSources({
 			.map((repo) => repo.root);
 	}
 
-	async function codexFileRoot(file: string): Promise<RepoRoot | null> {
-		if (!codexRoots.has(file)) {
-			const cwd = codexCwd(file);
-			if (cwd === null) return null;
-			codexRoots.set(file, await mainRepoRoot(cwd));
-		}
-		return codexRoots.get(file) ?? null;
-	}
-
 	async function t3NewRoots(): Promise<RepoRoot[]> {
 		let workspaces: string[];
 		try {
@@ -200,9 +201,12 @@ export function watchSources({
 			log(`Cannot list t3code projects: ${(error as Error).message}`);
 			return [];
 		}
-		for (const ws of workspaces)
-			if (!t3Roots.has(ws)) t3Roots.set(ws, await mainRepoRoot(ws));
-		return workspaces.flatMap((ws) => t3Roots.get(ws) ?? []);
+		const roots: RepoRoot[] = [];
+		for (const ws of workspaces) {
+			const root = await rootOf(t3Roots, ws, () => ws);
+			if (root !== null) roots.push(root);
+		}
+		return roots;
 	}
 
 	async function read(batch: Changes): Promise<void> {
@@ -217,7 +221,7 @@ export function watchSources({
 		for (const file of batch.claude)
 			for (const root of await claudeFolderRoots(file)) add(root, "claude");
 		for (const file of batch.codex) {
-			const root = await codexFileRoot(file);
+			const root = await rootOf(codexRoots, file, () => codexCwd(file));
 			if (root !== null) add(root, "codex");
 		}
 		if (batch.all.has("t3"))

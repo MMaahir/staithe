@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { copyClaudeFixture } from "../test/claude-fixture.ts";
 import type { Adapter } from "./adapters/adapter.ts";
-import { createAdapter } from "./adapters/claude.ts";
+import { createAdapter, slugOf } from "./adapters/claude.ts";
 import { RepoRoot } from "./domain/events.ts";
 import { openStore } from "./index/store.ts";
 import type { LiveMessage } from "./server/events.ts";
+import type { Context } from "./server/routes.ts";
 import { watchSources } from "./watch.ts";
 
 const repo = RepoRoot.parse("/work/demo");
@@ -147,4 +150,58 @@ test("a line written during the startup read is read when startup ends", async (
 	await until(() => hasEdit(store, "toolu_startup"));
 	await watcher.close();
 	assert.deepEqual(messages, [{ type: "repo", id: "demo" }]);
+});
+
+test("a folder that becomes a git repo after its first line is found", async () => {
+	const base = fs.realpathSync(
+		fs.mkdtempSync(path.join(os.tmpdir(), "staithe-new-")),
+	);
+	const projectsDir = path.join(base, "claude", "projects");
+	const proj = path.join(base, "proj");
+	const transcript = path.join(projectsDir, slugOf(proj), "session-new.jsonl");
+	fs.mkdirSync(proj);
+	fs.mkdirSync(path.dirname(transcript), { recursive: true });
+	const context: Context = {
+		store: openStore({ file: ":memory:" }),
+		repos: [],
+	};
+	const messages: LiveMessage[] = [];
+	const watcher = watchSources({
+		context,
+		hub: { size: 0, publish: (m) => messages.push(m) },
+		mapsDir: null,
+		roots: [],
+		dirs: {
+			claudeProjects: projectsDir,
+			codexHome: path.join(base, "no-codex"),
+			t3Database: path.join(base, "no-t3", "statev2.sqlite"),
+		},
+		home: base,
+		adapters: [createAdapter({ projectsDir, home: base })],
+		debounceMs,
+		maxWaitMs: debounceMs * 4,
+		log: () => {},
+	});
+	await watcher.ready;
+	const line = (id: string) =>
+		`${editLine(id).replaceAll("/work/demo", proj)}\n`;
+
+	fs.appendFileSync(transcript, line("toolu_first"));
+	await sleep(debounceMs * 6);
+	assert.equal(context.repos.length, 0);
+	const git = (...args: string[]) =>
+		execFileSync("git", ["-C", proj, ...args], { stdio: "ignore" });
+	git("init", "-q", "-b", "main");
+	fs.writeFileSync(path.join(proj, "README.md"), "new\n");
+	git("add", ".");
+	git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+	fs.appendFileSync(transcript, line("toolu_after_init"));
+	await until(() => messages.length > 0);
+	await watcher.close();
+
+	assert.deepEqual(
+		context.repos.map((r) => r.root),
+		[proj],
+	);
+	assert.deepEqual(messages, [{ type: "repos" }]);
 });

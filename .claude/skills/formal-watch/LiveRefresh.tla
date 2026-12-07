@@ -69,6 +69,9 @@ Running == phase \in {"startIngest", "route", "load", "ingest"}
 
 \* watchSources registers its watchers before the startup read.
 WatchedAtStart == TRUE
+
+\* rootOf in watch.ts keeps no entry for a folder outside any repo.
+NotARepo == "unset"
 Ingesting == phase \in {"startIngest", "ingest"}
 
 \* ingest() runs the adapters of defaultAdapters() in order (git, github, t3,
@@ -206,13 +209,14 @@ Flush ==
 
 \* read() up to `if (found.size > 0)`: give each changed source to the repos
 \* it belongs to. claudeFolderRoots caches mainRepoRoot(cwd) per project
-\* folder, null included, and falls back to known repos whose slug matches.
-\* One step: each folder's lookup reads only that folder's state.
+\* folder when it finds a root, and falls back to known repos whose slug
+\* matches. A folder outside any repo stays unset. One step: each folder's
+\* lookup reads only that folder's state.
 Route ==
     /\ phase = "route"
     /\ LET cache == [r \in Repos |->
                        IF r \in batch.claude /\ claudeRoots[r] = "unset"
-                         THEN IF isRepo[r] THEN "root" ELSE "null"
+                         THEN IF isRepo[r] THEN "root" ELSE NotARepo
                          ELSE claudeRoots[r]]
            hits == {r \in batch.claude : cache[r] = "root" \/ r \in known}
            wants(r) == (IF "t3" \in batch.all THEN {"t3"} ELSE {})

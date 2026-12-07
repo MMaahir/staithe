@@ -40,28 +40,18 @@ The script prints two blocks.
 | `live.cfg`                     | pass                      | Live refresh after `serve` starts: one known repo, one repo an agent starts later, up to 4 agent writes. |
 | `live-two-repos.cfg`           | pass                      | Two known repos read side by side, up to 3 agent writes.                                                 |
 | `startup.cfg`                  | pass                      | Agents write while `serve` starts, up to 4 writes.                                                       |
-| `new-repo.cfg`                 | breaks `LiveRefresh`      | Finding F2.                                                                                              |
+| `new-repo.cfg`                 | pass                      | An agent writes its first line in a folder, then runs `git init` there, up to 3 writes.                  |
 | `read-fails.cfg`               | breaks `LiveRefresh`      | Finding F3.                                                                                              |
 | `mutant-no-reschedule.cfg`     | breaks `ChangesScheduled` | flush's `.finally` without `schedule()`. Proves the check can fail.                                      |
 | `mutant-stamp-after-read.cfg`  | breaks `CursorNeverAhead` | The claude adapter stamps a transcript after reading it. Proves the check can fail.                      |
 | `mutant-watch-after-start.cfg` | breaks `LiveRefresh`      | The watchers start after the startup read. Proves the check can fail.                                    |
+| `mutant-cache-null.cfg`        | breaks `LiveRefresh`      | `rootOf` caches a folder outside any repo. Proves the check can fail.                                    |
 
 Read each TLC result with the pstack `/statechart` skill, run on the spec and config that the line names. It shows a break as its shortest path in plain steps. For a `WRONG` line, replay each step of that path against the code. If every step can happen in the code, the code is wrong. If a step cannot happen, the model is wrong.
 
 ## Findings in the current code
 
 Each finding was replayed against the real code at c405020 with the real `watchSources`, `ingest`, and claude adapter on temp folders.
-
-**F2. A repo that an agent creates after its first line never appears.** `claudeFolderRoots` in src/watch.ts caches `mainRepoRoot(cwd)` per project folder, null included.
-
-1. An agent starts in folder `fresh`, which is not a git repo yet. Its first transcript line lands.
-2. The watch callback adds the file to `changes.claude`, and `flush` starts `read`.
-3. `claudeFolderRoots` gets null from `mainRepoRoot` and calls `claudeRoots.set(folder, null)`.
-4. The agent runs `git init`. The tool result appends a line.
-5. `read` routes that line. `claudeRoots.has(folder)` is true, the value is null, and the fallback matches no known repo, so the line is dropped.
-6. Every later line in the folder is dropped the same way until `serve` restarts.
-
-The replay showed `context.repos` empty after `git init` and another line, while `discoverRepos` found the folder. With `git init` before the first line, live refresh found it.
 
 **F3. A failed read is not retried.** `flush` empties `changes` before `read`, and `ingest` turns an adapter error into a report.
 
@@ -82,7 +72,7 @@ The replay used a claude adapter that throws once. The line stayed out of the in
 | `AppendLine`, `Commit`, `MoveRef`, `WriteT3`, `GitInit` | Agent writes. Each queues an fs event when a watcher covers it.                                                                                                                                                   |
 | `Deliver`                                               | The `fs.watch` callback in `watch()`: `onChange`, then `schedule()`.                                                                                                                                              |
 | `Flush`                                                 | `flush()`.                                                                                                                                                                                                        |
-| `Route`                                                 | `read()` up to `if (found.size > 0)`, with `claudeFolderRoots`.                                                                                                                                                   |
+| `Route`                                                 | `read()` up to `if (found.size > 0)`, with `claudeFolderRoots` and `rootOf`.                                                                                                                                      |
 | `Load`                                                  | The `if (found.size > 0)` block: `loadRepos`, then `watchRepo` for each new repo.                                                                                                                                 |
 | `GitLog`, `GitWrite`                                    | `ingest()` with the git adapter, then `store.write`.                                                                                                                                                              |
 | `T3Read`, `T3Write`                                     | `ingest()` with the t3 adapter, then `store.write`.                                                                                                                                                               |
@@ -112,7 +102,7 @@ The model leaves out these parts:
 
 - GitHub, which has no local event and is polled every `githubEveryMs` while a page is open.
 - A history folder that is missing when `watchSources` starts, and a watcher that errors. `watch()` never retries either.
-- The `codexRoots` and `t3Roots` caches, which can cache null as in F2, and t3 rows for repos that live refresh does not know yet.
+- The `codexRoots` and `t3Roots` caches. They share `rootOf` with `claudeRoots`, so they keep no entry for a folder outside any repo. Also t3 rows for repos that live refresh does not know yet.
 - A t3code commit that is not yet visible when its `-wal` write fires the event.
 - `readRefs`, which turns a git error into empty tips.
 - `close()` and the `closed` flag.
@@ -125,7 +115,7 @@ The model leaves out these parts:
 2. Run it again after your edit.
 3. For each `DRIFT` line, open the code. If the bracketed steps still describe it, update that fact's pattern in `check.ts`. Otherwise, change those steps in `LiveRefresh.tla` to describe the new code. Keep one stretch without an `await` as one step, and keep each read of a file, database, or git as its own step.
 4. For a `WRONG` live config, read and replay the counterexample as [Read the output](#read-the-output) says. Fix the code when every step can happen.
-5. When a finding config passes, find out why. If your change fixed the finding, make sure the model describes the fix. Then set that run's `expect` to `"pass"`, raise its `MaxWrites` to the value in `live.cfg`, and move the finding out of this file.
+5. When a finding config passes, find out why. If your change fixed the finding, make sure the model describes the fix. Then set that run's `expect` to `"pass"`, raise its `MaxWrites` to the value in `live.cfg` if TLC still finishes in under a minute (`new-repo.cfg` stays at 3, because 4 takes four minutes), and move the finding out of this file.
 6. When a mutant passes, the model has lost the step that the mutant breaks. Fix the model. Do not delete the mutant.
 7. When you add a guard that the property relies on, add a mutant to `Mutants.tla` that removes the guard, plus its config and its row in `runs`.
 

@@ -21,7 +21,7 @@ const runs = [
 	{ cfg: "live.cfg", expect: "pass", why: "live refresh after serve starts" },
 	{ cfg: "live-two-repos.cfg", expect: "pass", why: "two known repos" },
 	{ cfg: "startup.cfg", expect: "pass", why: "writes while serve starts" },
-	{ cfg: "new-repo.cfg", expect: "LiveRefresh", why: "finding F2" },
+	{ cfg: "new-repo.cfg", expect: "pass", why: "git init after a first line" },
 	{ cfg: "read-fails.cfg", expect: "LiveRefresh", why: "finding F3" },
 	{
 		cfg: "mutant-no-reschedule.cfg",
@@ -37,6 +37,11 @@ const runs = [
 		cfg: "mutant-watch-after-start.cfg",
 		expect: "LiveRefresh",
 		why: "mutant: watchers after the startup read",
+	},
+	{
+		cfg: "mutant-cache-null.cfg",
+		expect: "LiveRefresh",
+		why: "mutant: cache a folder outside any repo",
 	},
 ] as const;
 
@@ -91,12 +96,24 @@ const facts: {
 		file: "src/watch.ts",
 		model: "Route",
 		claim:
-			"claudeFolderRoots caches mainRepoRoot per folder, null included, then falls back to known repos",
+			"rootOf caches mainRepoRoot only when it finds a root, so a folder outside any repo is looked up again",
+		parts: [
+			/async function rootOf\(/,
+			/const cached = cache\.get\(key\);/,
+			/if \(cached !== undefined\) return cached;/,
+			/const root = dir === null \? null : await mainRepoRoot\(dir\);/,
+			/if \(root !== null\) cache\.set\(key, root\);/,
+		],
+	},
+	{
+		file: "src/watch.ts",
+		model: "Route",
+		claim:
+			"claudeFolderRoots takes a project folder's root from rootOf, then falls back to known repos",
 		parts: [
 			/async function claudeFolderRoots\(/,
-			/if \(!claudeRoots\.has\(folder\)\) \{/,
-			/claudeRoots\.set\(folder, await mainRepoRoot\(cwd\)\);/,
-			/if \(root !== undefined && root !== null\) return \[root\];/,
+			/const root = await rootOf\(claudeRoots, folder, \(\) => claudeCwd\(file\)\);/,
+			/if \(root !== null\) return \[root\];/,
 			/return context\.repos/,
 		],
 	},

@@ -17,4 +17,8 @@ StampAfterRead(r) == file[r]
 \* they did when `serve` called watchSources last.
 WatchedAfterStart == FALSE
 
+\* src/watch.ts rootOf: a folder outside any repo is cached as null, so a
+\* later `git init` there goes unseen.
+CachedNull == "null"
+
 =============================================================================
