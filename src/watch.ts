@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Adapter } from "./adapters/adapter.ts";
+import { slugOf } from "./adapters/claude.ts";
 import {
 	claudeCwd,
 	codexCwd,
@@ -51,9 +52,6 @@ const noChanges = (): Changes => ({
 
 const isEmpty = (c: Changes): boolean =>
 	c.claude.size + c.codex.size + c.all.size + c.git.size === 0;
-
-// Claude Code names a project folder after the folder it ran in.
-const slugOf = (dir: string): string => dir.replace(/[/.]/g, "-");
 
 // Watches every source the adapters read and, after each burst of writes,
 // reads only the sources that changed, for only the repos they belong to,
