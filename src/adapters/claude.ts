@@ -246,7 +246,9 @@ export function createAdapter({
 	return {
 		source: "claude",
 		async read({ repo, cursor }) {
-			const dir = path.join(projectsDir, repo.replace(/[/.]/g, "-"));
+			// Claude Code names a project folder after the folder it ran in, with every
+			// character but a-z, A-Z and 0-9 turned into "-".
+			const dir = path.join(projectsDir, repo.replace(/[^a-zA-Z0-9]/g, "-"));
 			const entries = fs.existsSync(dir)
 				? fs.readdirSync(dir, { withFileTypes: true })
 				: [];
