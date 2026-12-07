@@ -33,6 +33,12 @@ test("a path outside the build or a missing file is a 404", () => {
 	assert.equal(staticFile(dir, "/assets").status, 404);
 });
 
+test("a path through a file or a name too long for the disk is a 404, not a throw", () => {
+	const dir = dist();
+	assert.equal(staticFile(dir, "/index.html/x.js").status, 404);
+	assert.equal(staticFile(dir, `/${"a".repeat(300)}.js`).status, 404);
+});
+
 test("an unbuilt UI says how to build it", () => {
 	const missing = path.join(os.tmpdir(), "staithe-no-dist-here");
 	const reply = staticFile(missing, "/");
