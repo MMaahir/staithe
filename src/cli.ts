@@ -109,21 +109,26 @@ const commands: Command[] = [
 			const context: Context = { store, repos: [] };
 			const events = createEventHub();
 			const watcher = watchSources({ context, hub: events, mapsDir, roots });
-			await report(watcher.ready, roots.length, values.index);
-			const { url, server } = await startServer(context, events, port);
-			process.stdout.write(
-				`Ready in ${Math.round(performance.now() - started)} ms. Serving ${context.repos.length} repos at ${url}, with the API under ${url}/api\n`,
-			);
-			const signal = await new Promise<NodeJS.Signals>((resolve) => {
-				process.once("SIGINT", resolve);
-				process.once("SIGTERM", resolve);
-			});
-			process.stdout.write(`Stopping on ${signal}.\n`);
-			await watcher.close();
-			events.close();
-			server.close();
-			store.close();
-			return 0;
+			// The watchers keep the process alive, so every way out of serve,
+			// a failed startup included, closes them.
+			try {
+				await report(watcher.ready, roots.length, values.index);
+				const { url, server } = await startServer(context, events, port);
+				process.stdout.write(
+					`Ready in ${Math.round(performance.now() - started)} ms. Serving ${context.repos.length} repos at ${url}, with the API under ${url}/api\n`,
+				);
+				const signal = await new Promise<NodeJS.Signals>((resolve) => {
+					process.once("SIGINT", resolve);
+					process.once("SIGTERM", resolve);
+				});
+				process.stdout.write(`Stopping on ${signal}.\n`);
+				server.close();
+				return 0;
+			} finally {
+				await watcher.close();
+				events.close();
+				store.close();
+			}
 		},
 	},
 	{

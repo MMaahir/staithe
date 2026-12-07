@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -72,4 +73,35 @@ test("map check exits 1 and names the files the map leaves out", (t) => {
 	const full = runCli("map", "check", repo, "--map", fullMap);
 	assert.equal(full.status, 0);
 	assert.match(full.stdout, /3 tracked files, 1 components, 0 unmapped/);
+});
+
+test("serve exits 1 when its port is taken, without lingering", async (t) => {
+	const home = fs.mkdtempSync(path.join(os.tmpdir(), "staithe-home-"));
+	t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+	// A history folder, so serve has a watcher to leave open.
+	fs.mkdirSync(path.join(home, ".claude", "projects"), { recursive: true });
+	const holder = net.createServer();
+	t.after(() => holder.close());
+	await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", resolve));
+	const { port } = holder.address() as net.AddressInfo;
+
+	const result = spawnSync(
+		process.execPath,
+		[
+			cliPath,
+			"serve",
+			"--port",
+			String(port),
+			"--index",
+			path.join(home, "index.sqlite"),
+		],
+		{
+			encoding: "utf8",
+			env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null" },
+			timeout: 5000,
+		},
+	);
+	assert.equal(result.signal, null, "serve was still running after 5 s");
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /EADDRINUSE/);
 });
