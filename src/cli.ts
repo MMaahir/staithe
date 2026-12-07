@@ -5,11 +5,12 @@ import packageJson from "../package.json" with { type: "json" };
 import { discoverRepos } from "./discover.ts";
 import { RepoRoot } from "./domain/events.ts";
 import { defaultIndexPath, openStore } from "./index/store.ts";
-import { formatReport, ingest } from "./ingest.ts";
+import { formatReport, type IngestReport, ingest } from "./ingest.ts";
 import { inferMap, trackedFiles, writeMapFile } from "./map/infer.ts";
 import { compileMap } from "./map/resolve.ts";
 import { MAP_FILE, parseMap } from "./map/schema.ts";
-import { loadRepos } from "./server/repos.ts";
+import { createEventHub } from "./server/events.ts";
+import type { Context } from "./server/routes.ts";
 import { startServer } from "./server/server.ts";
 import { watchSources } from "./watch.ts";
 
@@ -40,16 +41,19 @@ async function reposToIngest(positionals: string[]): Promise<RepoRoot[]> {
 		: [RepoRoot.parse(path.resolve(repo))];
 }
 
-async function ingestAndReport(index: string, repos: RepoRoot[]) {
-	const store = openStore({ file: index });
+// Prints an ingest's reports and returns how many failed.
+async function report(
+	reports: Promise<IngestReport[]>,
+	repos: number,
+	index: string,
+): Promise<number> {
 	const started = performance.now();
-	const reports = await ingest(store, repos);
-	for (const report of reports)
-		process.stdout.write(`${formatReport(report)}\n`);
+	const done = await reports;
+	for (const report of done) process.stdout.write(`${formatReport(report)}\n`);
 	process.stdout.write(
-		`Ingested ${repos.length} repos in ${Math.round(performance.now() - started)} ms into ${index}.\n`,
+		`Ingested ${repos} repos in ${Math.round(performance.now() - started)} ms into ${index}.\n`,
 	);
-	return { store, failed: reports.filter((r) => !r.ok).length };
+	return done.filter((r) => !r.ok).length;
 }
 
 const indexOption = {
@@ -68,9 +72,12 @@ const commands: Command[] = [
 				allowPositionals: true,
 				options: indexOption,
 			});
-			const { store, failed } = await ingestAndReport(
+			const repos = await reposToIngest(positionals);
+			const store = openStore({ file: values.index });
+			const failed = await report(
+				ingest(store, repos),
+				repos.length,
 				values.index,
-				await reposToIngest(positionals),
 			);
 			store.close();
 			return failed === 0 ? 0 : 1;
@@ -96,12 +103,14 @@ const commands: Command[] = [
 				);
 			const started = performance.now();
 			const roots = await discoverRepos();
-			const { store } = await ingestAndReport(values.index, roots);
+			const store = openStore({ file: values.index });
 			const mapsDir =
 				values.maps === undefined ? null : path.resolve(values.maps);
-			const context = { store, repos: await loadRepos(roots, mapsDir) };
-			const { url, server, events } = await startServer(context, port);
-			const watcher = watchSources({ context, hub: events, mapsDir });
+			const context: Context = { store, repos: [] };
+			const events = createEventHub();
+			const watcher = watchSources({ context, hub: events, mapsDir, roots });
+			await report(watcher.ready, roots.length, values.index);
+			const { url, server } = await startServer(context, events, port);
 			process.stdout.write(
 				`Ready in ${Math.round(performance.now() - started)} ms. Serving ${context.repos.length} repos at ${url}, with the API under ${url}/api\n`,
 			);

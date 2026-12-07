@@ -13,4 +13,8 @@ NoScheduleAfterRead == timer
 \* readTranscript instead of before it.
 StampAfterRead(r) == file[r]
 
+\* src/watch.ts watchSources: the watchers start after the startup read, as
+\* they did when `serve` called watchSources last.
+WatchedAfterStart == FALSE
+
 =============================================================================

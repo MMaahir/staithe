@@ -20,7 +20,7 @@ const SYNC_COMMIT = "abd010b2576cd3cf754c6645df2b570f4816602d";
 const runs = [
 	{ cfg: "live.cfg", expect: "pass", why: "live refresh after serve starts" },
 	{ cfg: "live-two-repos.cfg", expect: "pass", why: "two known repos" },
-	{ cfg: "startup.cfg", expect: "LiveRefresh", why: "finding F1" },
+	{ cfg: "startup.cfg", expect: "pass", why: "writes while serve starts" },
 	{ cfg: "new-repo.cfg", expect: "LiveRefresh", why: "finding F2" },
 	{ cfg: "read-fails.cfg", expect: "LiveRefresh", why: "finding F3" },
 	{
@@ -32,6 +32,11 @@ const runs = [
 		cfg: "mutant-stamp-after-read.cfg",
 		expect: "CursorNeverAhead",
 		why: "mutant: stamp after readTranscript",
+	},
+	{
+		cfg: "mutant-watch-after-start.cfg",
+		expect: "LiveRefresh",
+		why: "mutant: watchers after the startup read",
 	},
 ] as const;
 
@@ -140,9 +145,23 @@ const facts: {
 		parts: [
 			/watch\(dirs\.claudeProjects, true,/,
 			/watch\(path\.dirname\(dirs\.t3Database\), false,/,
-			/for \(const \{ root \} of context\.repos\) watchRepo\(root\);/,
+			/for \(const root of roots\) watchRepo\(root\);/,
 		],
 		window: 1200,
+	},
+	{
+		file: "src/watch.ts",
+		model: "Init (StartAtServe), StartLoad",
+		claim:
+			"after its watchers, watchSources reads every root, then loadRepos, as the running read, and its .finally calls schedule()",
+		parts: [
+			/for \(const root of roots\) watchRepo\(root\);/,
+			/const ready = ingest\(context\.store, roots, adapters\)/,
+			/context\.repos = await loadRepos\(roots, mapsDir\);/,
+			/running = ready/,
+			/running = null;/,
+			/schedule\(\);/,
+		],
 	},
 	{
 		file: "src/ingest.ts",
@@ -250,14 +269,13 @@ const facts: {
 	},
 	{
 		file: "src/cli.ts",
-		model: "Init (StartAtServe), StartLoad, StartWatch",
+		model: "Init (StartAtServe), StartLoad",
 		claim:
-			"serve ingests, loads repos, starts the server, then registers watchers",
+			"serve starts watchSources, waits for its startup read, then starts the server",
 		parts: [
-			/await ingestAndReport\(values\.index, roots\)/,
-			/await loadRepos\(roots, mapsDir\)/,
-			/await startServer\(context, port\)/,
-			/watchSources\(\{ context, hub: events, mapsDir \}\)/,
+			/watchSources\(\{ context, hub: events, mapsDir, roots \}\)/,
+			/await report\(watcher\.ready/,
+			/await startServer\(context, events, port\)/,
 		],
 	},
 ];

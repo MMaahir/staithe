@@ -4,61 +4,68 @@ import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { copyClaudeFixture } from "../test/claude-fixture.ts";
+import type { Adapter } from "./adapters/adapter.ts";
 import { createAdapter } from "./adapters/claude.ts";
 import { RepoRoot } from "./domain/events.ts";
 import { openStore } from "./index/store.ts";
-import { ingest } from "./ingest.ts";
 import type { LiveMessage } from "./server/events.ts";
-import { loadRepos } from "./server/repos.ts";
 import { watchSources } from "./watch.ts";
 
 const repo = RepoRoot.parse("/work/demo");
 const debounceMs = 50;
 
-const editLine = JSON.stringify({
-	type: "assistant",
-	uuid: "a-live",
-	timestamp: "2026-11-21T08:01:00.000Z",
-	cwd: "/work/demo",
-	sessionId: "session-two",
-	message: {
-		role: "assistant",
-		content: [
-			{
-				type: "tool_use",
-				id: "toolu_live",
-				name: "Edit",
-				input: {
-					file_path: "/work/demo/README.md",
-					old_string: "old",
-					new_string: "new",
+const editLine = (id = "toolu_live") =>
+	JSON.stringify({
+		type: "assistant",
+		uuid: `a-${id}`,
+		timestamp: "2026-11-21T08:01:00.000Z",
+		cwd: "/work/demo",
+		sessionId: "session-two",
+		message: {
+			role: "assistant",
+			content: [
+				{
+					type: "tool_use",
+					id,
+					name: "Edit",
+					input: {
+						file_path: "/work/demo/README.md",
+						old_string: "old",
+						new_string: "new",
+					},
 				},
-			},
-		],
-	},
-});
+			],
+		},
+	});
 
-async function watching() {
+const transcriptIn = (projectsDir: string) =>
+	path.join(projectsDir, "-work-demo", "session-two.jsonl");
+
+// Watches the Claude Code fixture the way `serve` does. `wrap` can swap the
+// claude adapter for one that misbehaves.
+async function watching(
+	wrap = (adapter: Adapter, _projectsDir: string): Adapter => adapter,
+) {
 	const { claudeDir, projectsDir } = copyClaudeFixture();
-	const adapter = createAdapter({ projectsDir });
 	const store = openStore({ file: ":memory:" });
-	await ingest(store, [repo], [adapter]);
 	const messages: LiveMessage[] = [];
 	const logged: string[] = [];
 	const watcher = watchSources({
-		context: { store, repos: await loadRepos([repo], null) },
+		context: { store, repos: [] },
 		hub: { size: 0, publish: (m) => messages.push(m) },
 		mapsDir: null,
+		roots: [repo],
 		dirs: {
 			claudeProjects: projectsDir,
 			codexHome: path.join(claudeDir, "no-codex"),
 			t3Database: path.join(claudeDir, "no-t3", "statev2.sqlite"),
 		},
-		adapters: [adapter],
+		adapters: [wrap(createAdapter({ projectsDir }), projectsDir)],
 		debounceMs,
 		maxWaitMs: debounceMs * 4,
 		log: (line) => logged.push(line),
 	});
+	await watcher.ready;
 	// FSEvents can deliver the fixture copy's own writes after the watch starts.
 	await sleep(debounceMs * 6);
 	return { projectsDir, store, messages, logged, watcher };
@@ -66,6 +73,9 @@ async function watching() {
 
 const eventCount = (store: ReturnType<typeof openStore>) =>
 	store.counts({ repo }).reduce((sum, c) => sum + c.count, 0);
+
+const hasEdit = (store: ReturnType<typeof openStore>, id: string) =>
+	store.events({ repo, kind: "edit" }).some((e) => e.ref.nativeId === id);
 
 async function until(done: () => boolean, ms = 5000): Promise<void> {
 	const deadline = Date.now() + ms;
@@ -80,10 +90,7 @@ test("appending a line to a transcript adds one event and sends one message", as
 	assert.deepEqual(messages, []);
 	const before = eventCount(store);
 
-	fs.appendFileSync(
-		path.join(projectsDir, "-work-demo", "session-two.jsonl"),
-		`${editLine}\n`,
-	);
+	fs.appendFileSync(transcriptIn(projectsDir), `${editLine()}\n`);
 	await until(() => messages.length > 0);
 	await sleep(debounceMs * 6);
 	await watcher.close();
@@ -113,11 +120,31 @@ test("close stops reading changes", async () => {
 	const { projectsDir, store, messages, watcher } = await watching();
 	await watcher.close();
 	const before = eventCount(store);
-	fs.appendFileSync(
-		path.join(projectsDir, "-work-demo", "session-two.jsonl"),
-		`${editLine}\n`,
-	);
+	fs.appendFileSync(transcriptIn(projectsDir), `${editLine()}\n`);
 	await sleep(debounceMs * 6);
 	assert.equal(eventCount(store), before);
 	assert.deepEqual(messages, []);
+});
+
+test("a line written during the startup read is read when startup ends", async () => {
+	let startup = true;
+	const { store, messages, watcher } = await watching(
+		(adapter, projectsDir) => ({
+			source: adapter.source,
+			async read(input) {
+				const result = await adapter.read(input);
+				// The agent appends after the startup read took the transcript.
+				if (startup)
+					fs.appendFileSync(
+						transcriptIn(projectsDir),
+						`${editLine("toolu_startup")}\n`,
+					);
+				startup = false;
+				return result;
+			},
+		}),
+	);
+	await until(() => hasEdit(store, "toolu_startup"));
+	await watcher.close();
+	assert.deepEqual(messages, [{ type: "repo", id: "demo" }]);
 });

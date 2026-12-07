@@ -1,10 +1,11 @@
 ----------------------------- MODULE LiveRefresh -----------------------------
 (***************************************************************************)
-(* Live refresh in Staithe: `staithe serve` ingests, then src/watch.ts     *)
-(* watchSources reads each burst of writes into the index and tells open   *)
-(* pages over /api/events. One step here is one stretch of code that runs  *)
-(* without an await, or one instant at which a read sees a file. Agents    *)
-(* are other processes, so their writes can land between any two steps.    *)
+(* Live refresh in Staithe: src/watch.ts watchSources registers watchers,  *)
+(* reads every repo once for `staithe serve`, then reads each burst of     *)
+(* writes into the index and tells open pages over /api/events. One step   *)
+(* here is one stretch of code that runs without an await, or one instant  *)
+(* at which a read sees a file. Agents are other processes, so their       *)
+(* writes can land between any two steps.                                  *)
 (*                                                                         *)
 (* Each counter counts writes. A source and its copy in the index match    *)
 (* when the index holds every write the source has had.                    *)
@@ -16,7 +17,7 @@ CONSTANTS
     New,              \* repos an agent first works in after that
     MaxWrites,        \* agent writes in one behavior, GitInit's line aside
     MaxFailures,      \* adapter reads that throw (0: every read succeeds)
-    StartAtServe,     \* TRUE: start before the startup ingest in `serve`
+    StartAtServe,     \* TRUE: start at the startup read that `serve` waits for
     NewRepoNeedsInit  \* TRUE: a New folder becomes a git repo after its first line
 
 Repos == Known \cup New
@@ -63,8 +64,11 @@ watcher == <<watching, gitWatched, pending, changes, timer>>
 reader  == <<phase, batch, claudeRoots, found, todo, seen, stamp, changed, failures>>
 vars    == <<world, store, server, watcher, reader>>
 
-\* `running !== null` in watch.ts flush.
-Running == phase \in {"route", "load", "ingest"}
+\* `running !== null` in watch.ts flush. The startup read counts as one.
+Running == phase \in {"startIngest", "route", "load", "ingest"}
+
+\* watchSources registers its watchers before the startup read.
+WatchedAtStart == TRUE
 Ingesting == phase \in {"startIngest", "ingest"}
 
 \* ingest() runs the adapters of defaultAdapters() in order (git, github, t3,
@@ -99,10 +103,11 @@ Init ==
     /\ changed = {}
     /\ failures = 0
     /\ IF StartAtServe
-         THEN \* cli.ts serve: ingestAndReport runs every adapter for every repo.
+         THEN \* watchSources registers its watchers, then runs every adapter
+              \* for every root as the running read.
               /\ phase = "startIngest"
-              /\ watching = FALSE
-              /\ gitWatched = {}
+              /\ watching = WatchedAtStart
+              /\ gitWatched = IF WatchedAtStart THEN Known ELSE {}
               /\ todo = [r \in Repos |->
                            IF r \in Known THEN Steps(Sources, FALSE) ELSE <<>>]
          ELSE \* watchSources has registered its watchers over an index in step.
@@ -330,7 +335,8 @@ RefsUpdate(r) ==
 
 \* The end of read(): a `repos` message when it found repos, a `repo` message
 \* for each other changed repo. Then flush's .catch and .finally run before
-\* any other callback: running = null; schedule().
+\* any other callback: running = null; schedule(). The startup read ends
+\* with the same .finally.
 ScheduleAfterRead == Schedule(changes)
 Publish ==
     /\ phase = "ingest"
@@ -345,25 +351,21 @@ Publish ==
                    changes, claudeRoots, todo, seen, stamp, failures>>
 
 -----------------------------------------------------------------------------
-(* cli.ts serve after ingestAndReport.                                     *)
+(* The end of watchSources' startup read.                                 *)
 
 \* `loadRepos(roots, mapsDir)` reads each repo's refs into context.repos.
+\* Then the startup's .finally: running = null; schedule(). `serve` starts
+\* its server once `ready` resolves, so pages that open fetch current state.
+\* The watchers are already registered; Mutants.tla registers them here.
 StartLoad ==
     /\ phase = "startIngest"
     /\ \A r \in Repos : todo[r] = <<>>
     /\ ctxRefs' = [r \in Repos |-> IF r \in Known THEN refs[r] ELSE ctxRefs[r]]
-    /\ phase' = "startWatch"
-    /\ UNCHANGED <<world, store, known, stale, watcher, batch, claudeRoots,
-                   found, todo, seen, stamp, changed, failures>>
-
-\* startServer, then watchSources registers its watchers and watchRepo for
-\* each known repo. Pages that open from here on fetch current state.
-StartWatch ==
-    /\ phase = "startWatch"
     /\ watching' = TRUE
-    /\ gitWatched' = Known
+    /\ gitWatched' = gitWatched \cup Known
     /\ phase' = "idle"
-    /\ UNCHANGED <<world, store, server, pending, changes, timer, batch,
+    /\ timer' = ScheduleAfterRead
+    /\ UNCHANGED <<world, store, known, stale, pending, changes, batch,
                    claudeRoots, found, todo, seen, stamp, changed, failures>>
 
 -----------------------------------------------------------------------------
@@ -383,7 +385,7 @@ IngestNext ==
 ProcessNext ==
     \/ \E e \in Events : Deliver(e)
     \/ Flush \/ Route \/ Load \/ IngestNext \/ Publish
-    \/ StartLoad \/ StartWatch
+    \/ StartLoad
 
 Next == AgentNext \/ ProcessNext
 
@@ -396,7 +398,7 @@ TypeOK ==
     /\ file \in [Repos -> 0..MaxWrites + 1]
     /\ cursor \in [Repos -> 0..MaxWrites + 1]
     /\ pending \subseteq Events
-    /\ phase \in {"startIngest", "startWatch", "idle", "route", "load", "ingest"}
+    /\ phase \in {"startIngest", "idle", "route", "load", "ingest"}
     /\ known \subseteq Repos
     /\ stale \subseteq Repos
     /\ claudeRoots \in [Repos -> {"unset", "null", "root"}]

@@ -35,31 +35,22 @@ The script prints two blocks.
 1. **Code the model describes.** Each line is a shape of the code that a model step assumes, with the step names in brackets. `DRIFT` means the code no longer has that shape, so a TLC pass says nothing about it until you follow [Change covered code](#change-covered-code).
 2. **TLC runs.** Each config must give its recorded result:
 
-| Config                        | Expected                  | Meaning                                                                                                  |
-| ----------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `live.cfg`                    | pass                      | Live refresh after `serve` starts: one known repo, one repo an agent starts later, up to 4 agent writes. |
-| `live-two-repos.cfg`          | pass                      | Two known repos read side by side, up to 3 agent writes.                                                 |
-| `startup.cfg`                 | breaks `LiveRefresh`      | Finding F1.                                                                                              |
-| `new-repo.cfg`                | breaks `LiveRefresh`      | Finding F2.                                                                                              |
-| `read-fails.cfg`              | breaks `LiveRefresh`      | Finding F3.                                                                                              |
-| `mutant-no-reschedule.cfg`    | breaks `ChangesScheduled` | flush's `.finally` without `schedule()`. Proves the check can fail.                                      |
-| `mutant-stamp-after-read.cfg` | breaks `CursorNeverAhead` | The claude adapter stamps a transcript after reading it. Proves the check can fail.                      |
+| Config                         | Expected                  | Meaning                                                                                                  |
+| ------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `live.cfg`                     | pass                      | Live refresh after `serve` starts: one known repo, one repo an agent starts later, up to 4 agent writes. |
+| `live-two-repos.cfg`           | pass                      | Two known repos read side by side, up to 3 agent writes.                                                 |
+| `startup.cfg`                  | pass                      | Agents write while `serve` starts, up to 4 writes.                                                       |
+| `new-repo.cfg`                 | breaks `LiveRefresh`      | Finding F2.                                                                                              |
+| `read-fails.cfg`               | breaks `LiveRefresh`      | Finding F3.                                                                                              |
+| `mutant-no-reschedule.cfg`     | breaks `ChangesScheduled` | flush's `.finally` without `schedule()`. Proves the check can fail.                                      |
+| `mutant-stamp-after-read.cfg`  | breaks `CursorNeverAhead` | The claude adapter stamps a transcript after reading it. Proves the check can fail.                      |
+| `mutant-watch-after-start.cfg` | breaks `LiveRefresh`      | The watchers start after the startup read. Proves the check can fail.                                    |
 
 Read each TLC result with the pstack `/statechart` skill, run on the spec and config that the line names. It shows a break as its shortest path in plain steps. For a `WRONG` line, replay each step of that path against the code. If every step can happen in the code, the code is wrong. If a step cannot happen, the model is wrong.
 
 ## Findings in the current code
 
 Each finding was replayed against the real code at c405020 with the real `watchSources`, `ingest`, and claude adapter on temp folders.
-
-**F1. A change made while `serve` starts is lost.** `serve` in src/cli.ts runs `ingestAndReport`, `loadRepos`, and `startServer` before `watchSources` registers any watcher.
-
-1. `serve` starts `ingestAndReport`. The git adapter's `git log` for repo `demo` returns.
-2. An agent commits in `demo`.
-3. The startup ingest finishes. `loadRepos` runs `readRefs`, which sees the new branch tip.
-4. `watchSources` registers its watchers. The commit happened before them, so no fs event reports it.
-5. Agents stop. The index lacks the commit while `context.repos` shows its sha as a branch tip. No read ever happens again.
-
-The same holds for a transcript line appended after the claude adapter's `fs.statSync` during the startup ingest. The replay appended such a line. It stayed out of the index through 3 seconds of quiet and went in only after the next append.
 
 **F2. A repo that an agent creates after its first line never appears.** `claudeFolderRoots` in src/watch.ts caches `mainRepoRoot(cwd)` per project folder, null included.
 
@@ -86,19 +77,19 @@ The replay used a claude adapter that throws once. The line stayed out of the in
 
 `LiveRefresh.tla` is the model. `Mutants.tla` holds the broken variants. Each `.cfg` sets the bounds for one run. Agents are other processes, so their writes can land between any two steps. Each step is one stretch of code without an `await`, or one instant at which a read sees a file, a database, or git.
 
-| Step                                                    | Code                                                                                                                                                                                             |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AppendLine`, `Commit`, `MoveRef`, `WriteT3`, `GitInit` | Agent writes. Each queues an fs event when a watcher covers it.                                                                                                                                  |
-| `Deliver`                                               | The `fs.watch` callback in `watch()`: `onChange`, then `schedule()`.                                                                                                                             |
-| `Flush`                                                 | `flush()`.                                                                                                                                                                                       |
-| `Route`                                                 | `read()` up to `if (found.size > 0)`, with `claudeFolderRoots`.                                                                                                                                  |
-| `Load`                                                  | The `if (found.size > 0)` block: `loadRepos`, then `watchRepo` for each new repo.                                                                                                                |
-| `GitLog`, `GitWrite`                                    | `ingest()` with the git adapter, then `store.write`.                                                                                                                                             |
-| `T3Read`, `T3Write`                                     | `ingest()` with the t3 adapter, then `store.write`.                                                                                                                                              |
-| `ClaudeStat`, `ClaudeRead`, `ClaudeWrite`               | `ingest()` with the claude adapter: `fs.statSync`, the stamp check, `readTranscript`, then `store.write` with the cursor. The codex adapter has the same shape.                                  |
-| `RefsRead`, `RefsUpdate`                                | `readRefs(root)` and the `refsMoved` block in `read()`.                                                                                                                                          |
-| `Publish`                                               | The end of `read()`, `hub.publish` in src/server/events.ts, and flush's `.finally`. A page clears its staleness on a `repos` message or a `repo` message for its id, as ui/live.ts filters them. |
-| `StartLoad`, `StartWatch`                               | `serve` in src/cli.ts: `loadRepos`, `startServer`, `watchSources`.                                                                                                                               |
+| Step                                                    | Code                                                                                                                                                                                                              |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AppendLine`, `Commit`, `MoveRef`, `WriteT3`, `GitInit` | Agent writes. Each queues an fs event when a watcher covers it.                                                                                                                                                   |
+| `Deliver`                                               | The `fs.watch` callback in `watch()`: `onChange`, then `schedule()`.                                                                                                                                              |
+| `Flush`                                                 | `flush()`.                                                                                                                                                                                                        |
+| `Route`                                                 | `read()` up to `if (found.size > 0)`, with `claudeFolderRoots`.                                                                                                                                                   |
+| `Load`                                                  | The `if (found.size > 0)` block: `loadRepos`, then `watchRepo` for each new repo.                                                                                                                                 |
+| `GitLog`, `GitWrite`                                    | `ingest()` with the git adapter, then `store.write`.                                                                                                                                                              |
+| `T3Read`, `T3Write`                                     | `ingest()` with the t3 adapter, then `store.write`.                                                                                                                                                               |
+| `ClaudeStat`, `ClaudeRead`, `ClaudeWrite`               | `ingest()` with the claude adapter: `fs.statSync`, the stamp check, `readTranscript`, then `store.write` with the cursor. The codex adapter has the same shape.                                                   |
+| `RefsRead`, `RefsUpdate`                                | `readRefs(root)` and the `refsMoved` block in `read()`.                                                                                                                                                           |
+| `Publish`                                               | The end of `read()`, `hub.publish` in src/server/events.ts, and flush's `.finally`. A page clears its staleness on a `repos` message or a `repo` message for its id, as ui/live.ts filters them.                  |
+| `StartLoad`                                             | The startup read in `watchSources`, which `serve` waits for before `startServer`: `loadRepos`, then the `.finally` that clears `running` and calls `schedule()`. The watchers are registered before its `ingest`. |
 
 The properties:
 
@@ -152,6 +143,6 @@ Covered code:
 - src/server/repos.ts: `readRefs` and `loadRepos`.
 - src/server/events.ts: `publish`.
 - ui/live.ts: `useLive`'s message filter.
-- src/cli.ts: the startup order in `serve`.
+- src/cli.ts: `serve` waits for the watcher's startup read before it starts the server.
 
 Sync commit: abd010b2576cd3cf754c6645df2b570f4816602d. The facts and runs also pass on c0641e3 `feat(watch)`. Between the two commits, covered code changed only in codex.ts session parsing, t3.ts diff filtering, and ui/live.ts message validation, and none of them changes a modeled step. Move `SYNC_COMMIT` in `check.ts` and this record only after the facts and runs pass at the new commit and you have read every change to covered code since the old one.

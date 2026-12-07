@@ -12,16 +12,24 @@ import {
 	t3Workspaces,
 } from "./discover.ts";
 import type { RepoRoot, Source } from "./domain/events.ts";
-import { defaultAdapters, formatReport, ingest } from "./ingest.ts";
+import {
+	defaultAdapters,
+	formatReport,
+	type IngestReport,
+	ingest,
+} from "./ingest.ts";
 import type { EventHub } from "./server/events.ts";
 import { loadRepos, readRefs } from "./server/repos.ts";
 import type { Context } from "./server/routes.ts";
 
 export type WatchOptions = {
+	/** The server's state. `context.repos` is filled once `roots` are read. */
 	context: Context;
 	hub: Pick<EventHub, "size" | "publish">;
 	/** Where new repos' map files live, as `loadRepos` takes it. */
 	mapsDir: string | null;
+	/** The repos to read in full at startup. */
+	roots: readonly RepoRoot[];
 	dirs?: HistoryDirs;
 	home?: string;
 	adapters?: readonly Adapter[];
@@ -53,15 +61,17 @@ const noChanges = (): Changes => ({
 const isEmpty = (c: Changes): boolean =>
 	c.claude.size + c.codex.size + c.all.size + c.git.size === 0;
 
-// Watches every source the adapters read and, after each burst of writes,
-// reads only the sources that changed, for only the repos they belong to,
-// from each source's stored cursor. Each repo whose index or refs changed gets
-// one `repo` message. A repo seen for the first time is ingested in full and
+// Watches every source the adapters read, then reads `roots` in full; `ready`
+// gives that read's reports. After each later burst of writes, it reads only
+// the sources that changed, for only the repos they belong to, from each
+// source's stored cursor. Each repo whose index or refs changed gets one
+// `repo` message. A repo seen for the first time is ingested in full and
 // announced with a `repos` message.
 export function watchSources({
 	context,
 	hub,
 	mapsDir,
+	roots,
 	dirs = defaultHistoryDirs(),
 	home = os.homedir(),
 	adapters = defaultAdapters(),
@@ -69,7 +79,7 @@ export function watchSources({
 	maxWaitMs = 1000,
 	githubEveryMs = 5 * 60_000,
 	log = (line) => process.stderr.write(`${line}\n`),
-}: WatchOptions): { close(): Promise<void> } {
+}: WatchOptions): { ready: Promise<IngestReport[]>; close(): Promise<void> } {
 	const watchers = new Map<string, fs.FSWatcher>();
 	let changes = noChanges();
 	let timer: NodeJS.Timeout | null = null;
@@ -278,7 +288,24 @@ export function watchSources({
 		if (file === null || t3Files.has(path.basename(file)))
 			changes.all.add("t3");
 	});
-	for (const { root } of context.repos) watchRepo(root);
+	for (const root of roots) watchRepo(root);
+
+	// The startup read starts after every watcher, so a write it misses still
+	// raises an event. Live reads wait for it as they wait for each other.
+	const ready = ingest(context.store, roots, adapters).then(async (reports) => {
+		context.repos = await loadRepos(roots, mapsDir);
+		return reports;
+	});
+	running = ready
+		// A failed startup reaches the caller through `ready`.
+		.then(
+			() => {},
+			() => {},
+		)
+		.finally(() => {
+			running = null;
+			schedule();
+		});
 
 	// GitHub has no local file to watch, so it is read on a timer, and only
 	// while a page is open to show what it finds.
@@ -294,6 +321,7 @@ export function watchSources({
 	poll.unref();
 
 	return {
+		ready,
 		async close() {
 			closed = true;
 			clearInterval(poll);
