@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -309,6 +310,31 @@ async function readSessionText(file: string): Promise<string | null> {
 	}
 }
 
+// The first line is the session's metadata, including its working directory.
+// Reading only that line lets a repo skip other repos' sessions without
+// decompressing them. Null when the line can't be read.
+async function readFirstLine(file: string): Promise<string | null> {
+	const source = createReadStream(file);
+	const stream = file.endsWith(".zst")
+		? source.pipe(zlib.createZstdDecompress())
+		: source;
+	stream.setEncoding("utf8");
+	let head = "";
+	try {
+		for await (const chunk of stream) {
+			head += chunk;
+			const end = head.indexOf("\n");
+			if (end !== -1) return head.slice(0, end);
+		}
+		return head;
+	} catch {
+		return null;
+	} finally {
+		source.destroy();
+		stream.destroy();
+	}
+}
+
 async function readTitles(
 	file: string,
 ): Promise<{ titles: Map<string, string>; skipped: number }> {
@@ -372,6 +398,14 @@ export function createAdapter({
 				if (stamp === undefined) continue;
 				next[file] = stamp;
 				if (!titlesChanged && sameStamp(previous[file], stamp)) continue;
+				const head = await readFirstLine(file);
+				const meta = head === null ? null : parseRecord(head);
+				if (
+					typeof meta === "object" &&
+					meta?.kind === "meta" &&
+					workspaces.relativePath(meta.cwd) === null
+				)
+					continue;
 				const text = await readSessionText(file);
 				if (text === null) {
 					skipped++;
