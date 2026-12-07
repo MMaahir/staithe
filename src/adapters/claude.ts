@@ -3,14 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import {
-	type EditTarget,
 	Iso,
 	type NativeRef,
-	RepoPath,
 	type RepoRoot,
 	type SourceEvent,
 } from "../domain/events.ts";
 import type { Adapter } from "./adapter.ts";
+import { createTargetResolver } from "./targets.ts";
 
 const Block = z.object({
 	type: z.string(),
@@ -89,9 +88,6 @@ const Stamp = z.object({ size: z.number(), mtimeMs: z.number() });
 const Cursor = z.record(z.string(), Stamp);
 type Cursor = z.infer<typeof Cursor>;
 
-type OutsideRole = Extract<EditTarget, { kind: "outside" }>["role"];
-const scratchDirs = ["/tmp", "/private/tmp", "/var/folders"];
-
 function lines(text: string): string[] {
 	return text === "" ? [] : text.replace(/\n$/, "").split("\n");
 }
@@ -102,11 +98,6 @@ function hunk(before: string, after: string): string {
 		...lines(before).map((l) => `-${l}`),
 		...lines(after).map((l) => `+${l}`),
 	].join("\n");
-}
-
-function isUnder(dir: string, file: string): boolean {
-	const rel = path.relative(dir, file);
-	return rel !== "" && rel.split(path.sep)[0] !== ".." && !path.isAbsolute(rel);
 }
 
 function parseCursor(value: string | null): Cursor {
@@ -171,30 +162,7 @@ export function createAdapter({
 }: {
 	projectsDir?: string;
 } = {}): Adapter {
-	const plansDir = path.join(path.dirname(projectsDir), "plans");
-
-	function targetOf(repo: RepoRoot, file: string): EditTarget | null {
-		if (!path.isAbsolute(file)) return null;
-		const absPath = path.normalize(file);
-		if (isUnder(repo, absPath)) {
-			const repoPath = RepoPath.safeParse(path.relative(repo, absPath));
-			if (repoPath.success) return { kind: "repo", path: repoPath.data };
-		}
-		return { kind: "outside", absPath, role: roleOf(absPath) };
-	}
-
-	function roleOf(absPath: string): OutsideRole {
-		const [, folder] = path.relative(projectsDir, absPath).split(path.sep);
-		if (isUnder(projectsDir, absPath) && folder === "memory") return "memory";
-		if (isUnder(plansDir, absPath)) return "plan";
-		if (
-			/(^|[-_.])plans?([-_.]|$)/i.test(path.basename(absPath, ".md")) &&
-			absPath.endsWith(".md")
-		)
-			return "plan";
-		if (scratchDirs.some((dir) => isUnder(dir, absPath))) return "scratch";
-		return "other";
-	}
+	const targetOf = createTargetResolver(projectsDir);
 
 	// Reads one transcript. A subagent transcript adds only its edits, under the
 	// parent session and with no prompt.

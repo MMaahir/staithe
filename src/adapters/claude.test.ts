@@ -1,34 +1,15 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { copyClaudeFixture } from "../../test/claude-fixture.ts";
 import { keyOf, RepoRoot, type SourceEvent } from "../domain/events.ts";
 import { createAdapter } from "./claude.ts";
 
 const repo = RepoRoot.parse("/work/demo");
-const fixture = new URL("../../test/fixtures/claude/", import.meta.url);
 
-// Copies the fixture to a temp dir and points its `__CLAUDE__` paths there,
-// so memory and plan paths sit under the projects dir the adapter reads.
 function setup() {
-	const claudeDir = path.join(
-		fs.mkdtempSync(path.join(os.tmpdir(), "staithe-claude-")),
-		"claude",
-	);
-	fs.cpSync(fixture, claudeDir, { recursive: true });
-	for (const entry of fs.readdirSync(claudeDir, {
-		recursive: true,
-		withFileTypes: true,
-	})) {
-		if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
-		const file = path.join(entry.parentPath, entry.name);
-		fs.writeFileSync(
-			file,
-			fs.readFileSync(file, "utf8").replaceAll("__CLAUDE__", claudeDir),
-		);
-	}
-	const projectsDir = path.join(claudeDir, "projects");
+	const { claudeDir, projectsDir } = copyClaudeFixture();
 	return { claudeDir, projectsDir, adapter: createAdapter({ projectsDir }) };
 }
 

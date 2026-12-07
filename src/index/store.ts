@@ -11,6 +11,7 @@ import {
 	Source,
 	SourceEvent,
 } from "../domain/events.ts";
+import { createAliases, dedupeEdits, mergeSessions } from "./aliases.ts";
 import { migrate } from "./migrations.ts";
 import { transaction } from "./transaction.ts";
 
@@ -56,6 +57,7 @@ export function openStore({
 	const db = new DatabaseSync(file);
 	db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
 	const { applied } = migrate(db);
+	const aliases = createAliases(db);
 
 	const selectBody = db.prepare(
 		"SELECT body FROM events WHERE repo = ? AND source = ? AND kind = ? AND native_id = ?",
@@ -91,6 +93,24 @@ export function openStore({
 		}
 	}
 
+	function readEvents<K extends EventKind>({
+		repo,
+		kind,
+	}: {
+		repo: RepoRoot;
+		kind: K;
+	}): EventOfKind<K>[] {
+		return selectEvents.all(repo, kind).map((raw) => {
+			const event = parseRow(repo, raw);
+			if (!isKind(event, kind)) {
+				throw new IndexReadError(
+					`Row stored as kind '${kind}' parsed as kind '${event.kind}'.`,
+				);
+			}
+			return event;
+		});
+	}
+
 	const close = (): void => {
 		if (db.isOpen) db.close();
 	};
@@ -104,6 +124,7 @@ export function openStore({
 		): WriteResult {
 			return transaction(db, () => {
 				const result: WriteResult = { inserted: 0, updated: 0, unchanged: 0 };
+				const changedRepos = new Set<RepoRoot>();
 				for (const event of events) {
 					const { source, nativeId } = keyOf(event);
 					const body = JSON.stringify(event);
@@ -127,28 +148,29 @@ export function openStore({
 					);
 					if (existing === undefined) result.inserted++;
 					else result.updated++;
+					if (event.kind === "edit" || event.kind === "session")
+						changedRepos.add(event.repo);
 				}
+				for (const repo of changedRepos) aliases.refresh(repo);
 				if (cursor) upsertCursor.run(cursor.repo, cursor.source, cursor.value);
 				return result;
 			});
 		},
 
-		events<K extends EventKind>({
-			repo,
-			kind,
-		}: {
-			repo: RepoRoot;
-			kind: K;
-		}): EventOfKind<K>[] {
-			return selectEvents.all(repo, kind).map((raw) => {
-				const event = parseRow(repo, raw);
-				if (!isKind(event, kind)) {
-					throw new IndexReadError(
-						`Row stored as kind '${kind}' parsed as kind '${event.kind}'.`,
-					);
-				}
-				return event;
-			});
+		events: readEvents,
+
+		mergedSessions({ repo }: { repo: RepoRoot }) {
+			return mergeSessions(
+				readEvents({ repo, kind: "session" }),
+				aliases.canonicalOf(repo),
+			);
+		},
+
+		uniqueEdits({ repo }: { repo: RepoRoot }) {
+			return dedupeEdits(
+				readEvents({ repo, kind: "edit" }),
+				aliases.canonicalOf(repo),
+			);
 		},
 
 		cursor({
