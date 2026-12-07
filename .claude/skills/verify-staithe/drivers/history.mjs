@@ -84,6 +84,21 @@ export default async function history(ctx) {
 			"the Map tab switches back to the map",
 			!page.url().includes("view=history"),
 		);
+		// A component picked in a drilldown opened from History must show the
+		// filtered map, since the History tab does not filter by component.
+		await page.locator("fieldset.tabs button", { hasText: "History" }).click();
+		await page.waitForSelector(".history:not([hidden]) .history-row .mark");
+		await mark.click();
+		const lit = page.locator(".mini .node.lit").first();
+		await lit.waitFor();
+		await lit.click();
+		await page.waitForSelector("main:not([hidden]) .node");
+		const picked = new URL(page.url()).searchParams;
+		ctx.check(
+			"picking a component in a drilldown from History shows the map filtered to it",
+			picked.get("component") !== null && picked.get("view") !== "history",
+			`component=${picked.get("component")} view=${picked.get("view") ?? "map"}`,
+		);
 		ctx.check(
 			"no page or console errors",
 			errors.length === 0,
