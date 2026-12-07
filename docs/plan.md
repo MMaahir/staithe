@@ -4,22 +4,22 @@ This plan builds the design in [`docs/design/architecture-sketch.md`](design/arc
 
 ## PRs in landing order
 
-| PR | Change | Depends on | Review gate |
-| --- | --- | --- | --- |
-| 1 | Scaffold: TypeScript, tests, lint, CI | none | no |
-| 2 | Event types and the SQLite index | 1 | no |
-| 3 | git adapter | 2 | no |
-| 4 | Claude Code adapter | 2 | no |
-| 5 | t3code adapter and session merging | 2, 4 | no |
-| 6 | Codex adapter | 2 | no |
-| 7 | GitHub adapter: PRs and issues | 2 | no |
-| 8 | System map: file format, resolver, inference command | 2 | no |
-| 9 | Repo discovery, change sets, server, and API | 3 to 8 | no |
-| 10 | UI: map home screen with PRs | 9 | yes |
-| 11 | UI: PR drilldown | 10 | yes |
-| 12 | UI: history tab | 10 | yes |
-| 13 | All-repos screen | 10 | yes |
-| 14 | Live refresh when sources change | 9 | no |
+| PR  | Change                                               | Depends on | Review gate |
+| --- | ---------------------------------------------------- | ---------- | ----------- |
+| 1   | Scaffold: TypeScript, tests, lint, CI                | none       | no          |
+| 2   | Event types and the SQLite index                     | 1          | no          |
+| 3   | git adapter                                          | 2          | no          |
+| 4   | Claude Code adapter                                  | 2          | no          |
+| 5   | t3code adapter and session merging                   | 2, 4       | no          |
+| 6   | Codex adapter                                        | 2          | no          |
+| 7   | GitHub adapter: PRs and issues                       | 2          | no          |
+| 8   | System map: file format, resolver, inference command | 2          | no          |
+| 9   | Repo discovery, change sets, server, and API         | 3 to 8     | no          |
+| 10  | UI: map home screen with PRs                         | 9          | yes         |
+| 11  | UI: PR drilldown                                     | 10         | yes         |
+| 12  | UI: history tab                                      | 10         | yes         |
+| 13  | All-repos screen                                     | 10         | yes         |
+| 14  | Live refresh when sources change                     | 9          | no          |
 
 PRs 3, 4, 6, 7, and 8 depend only on PR 2, so they can run in parallel, each in its own worktree. PR 5 waits for PR 4 because it merges t3code sessions with Claude Code sessions. PRs 11, 12, and 13 are independent of each other once PR 10 lands.
 
