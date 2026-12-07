@@ -7,6 +7,7 @@ import {
 	type RepoInfo,
 } from "./api.ts";
 import { ChangeSetList } from "./ChangeSetList.tsx";
+import { useLive } from "./live.ts";
 import { type Layout, layoutMap } from "./map/layout.ts";
 import { MapView } from "./map/MapView.tsx";
 import { activeChangeSet, groupChangeSets } from "./map/selection.ts";
@@ -126,6 +127,11 @@ export function App() {
 		repos?.find((r) => r.map.status === "ok") ??
 		repos?.[0] ??
 		null;
+
+	// A new repo list gives a new `repo` object, which reloads its change sets.
+	useLive(repo?.id ?? null, () => {
+		fetchRepos().then(setRepos, (e: Error) => setReposError(e.message));
+	});
 
 	useEffect(() => {
 		if (repo === null) return;
