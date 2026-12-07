@@ -246,3 +246,17 @@ test("keeps a session in the repo's own folder that ran under the repo's old nam
 		ofKind(events, "session").some((s) => s.ref.nativeId === "session-renamed"),
 	);
 });
+
+test("finds the history of a repo whose path has characters Claude Code replaces", async () => {
+	const { adapter, projectsDir } = setup();
+	// Claude Code turns every character but a-z, A-Z and 0-9 into "-".
+	fs.renameSync(
+		path.join(projectsDir, "-work-demo"),
+		path.join(projectsDir, "-work-my-repo-caf-"),
+	);
+	const { events } = await adapter.read({
+		repo: RepoRoot.parse("/work/my_repo café"),
+		cursor: null,
+	});
+	assert.ok(ofKind(events, "session").length > 0);
+});
