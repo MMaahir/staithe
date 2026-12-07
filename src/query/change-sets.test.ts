@@ -331,3 +331,34 @@ test("a time window keeps the change sets active at any time inside it", () => {
 	assert.deepEqual(ids(null, "2026-11-01T12:00:00Z"), [`direct/${sha("a")}`]);
 	assert.equal(ids(null, null).length, changeSets.length);
 });
+
+test("two branches at the same unmerged commit give it to one branch, and the other shows only if it has sessions", () => {
+	using store = openStore({ file: ":memory:" });
+	store.write(events);
+	store.write(
+		[
+			commit("f", "2026-11-22T09:00:00Z", ["e"], "Try a new rule", [
+				"ansible/roles/nftables/files/lan.nft",
+			]),
+			session("claude", "on-twin-c", "2026-11-22T10:00:00Z", "twin-c"),
+		].map((e) => SourceEvent.parse(e)),
+	);
+	const twins = ["twin-a", "twin-b", "twin-c"].map((branch) => ({
+		branch,
+		sha: sha("f"),
+	}));
+	const changeSets = buildChangeSets(readHistory(store, repo), {
+		...refs,
+		tips: [...refs.tips, ...twins],
+	});
+	const branches = changeSets
+		.filter((cs) => cs.kind === "branch")
+		.sort((a, b) => a.id.localeCompare(b.id));
+	assert.deepEqual(
+		branches.map((cs) => [cs.id, cs.commits.length, sessionIds(cs)]),
+		[
+			["branch/twin-a", 1, []],
+			["branch/twin-c", 0, ["claude:on-twin-c"]],
+		],
+	);
+});
