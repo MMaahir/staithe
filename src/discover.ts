@@ -43,7 +43,7 @@ export async function discoverRepos(
 	return [...new Set(roots.filter((r) => r !== null))].sort();
 }
 
-function t3Workspaces(databasePath: string): string[] {
+export function t3Workspaces(databasePath: string): string[] {
 	if (!fs.existsSync(databasePath)) return [];
 	const db = new DatabaseSync(databasePath, { readOnly: true });
 	try {
@@ -67,12 +67,20 @@ function claudeCwds(projectsDir: string): string[] {
 		for (const file of listDir(dir)
 			.filter((f) => f.endsWith(".jsonl"))
 			.sort()) {
-			const cwd = firstLine(path.join(dir, file), Cwd)?.cwd;
-			if (cwd !== undefined) return [cwd];
+			const cwd = claudeCwd(path.join(dir, file));
+			if (cwd !== null) return [cwd];
 		}
 		return [];
 	});
 }
+
+/** The folder a Claude Code transcript ran in, or null when no line has one yet. */
+export const claudeCwd = (file: string): string | null =>
+	firstLine(file, Cwd)?.cwd ?? null;
+
+/** The folder a Codex session ran in, from its first line. */
+export const codexCwd = (file: string): string | null =>
+	firstLine(file, CodexMeta, 1)?.payload.cwd ?? null;
 
 function codexCwds(codexHome: string): string[] {
 	return ["sessions", "archived_sessions"].flatMap((sub) => {
@@ -80,8 +88,8 @@ function codexCwds(codexHome: string): string[] {
 		return listDir(dir, { recursive: true })
 			.filter((f) => f.endsWith(".jsonl"))
 			.flatMap((f) => {
-				const meta = firstLine(path.join(dir, f), CodexMeta, 1);
-				return meta === null ? [] : [meta.payload.cwd];
+				const cwd = codexCwd(path.join(dir, f));
+				return cwd === null ? [] : [cwd];
 			});
 	});
 }
@@ -103,7 +111,13 @@ function firstLine<T>(
 	schema: z.ZodType<T>,
 	maxLines = Number.POSITIVE_INFINITY,
 ): T | null {
-	const fd = fs.openSync(file, "r");
+	let fd: number;
+	try {
+		fd = fs.openSync(file, "r");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw error;
+	}
 	try {
 		const chunk = Buffer.alloc(1 << 16);
 		let pending = "";
@@ -136,7 +150,7 @@ function parseJson(text: string): unknown {
 // The main checkout of the repo that holds `dir`, so a linked worktree
 // resolves to the repo it belongs to. Null when `dir` is gone, is not in a
 // git repo, or is in a bare repo.
-async function mainRepoRoot(dir: string): Promise<RepoRoot | null> {
+export async function mainRepoRoot(dir: string): Promise<RepoRoot | null> {
 	if (!fs.existsSync(dir)) return null;
 	let commonDir: string;
 	try {

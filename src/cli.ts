@@ -11,6 +11,7 @@ import { compileMap } from "./map/resolve.ts";
 import { MAP_FILE, parseMap } from "./map/schema.ts";
 import { loadRepos } from "./server/repos.ts";
 import { startServer } from "./server/server.ts";
+import { watchSources } from "./watch.ts";
 
 class UsageError extends Error {}
 
@@ -96,15 +97,24 @@ const commands: Command[] = [
 			const started = performance.now();
 			const roots = await discoverRepos();
 			const { store } = await ingestAndReport(values.index, roots);
-			const repos = await loadRepos(
-				roots,
-				values.maps === undefined ? null : path.resolve(values.maps),
-			);
-			const { url } = await startServer({ store, repos }, port);
+			const mapsDir =
+				values.maps === undefined ? null : path.resolve(values.maps);
+			const context = { store, repos: await loadRepos(roots, mapsDir) };
+			const { url, server, events } = await startServer(context, port);
+			const watcher = watchSources({ context, hub: events, mapsDir });
 			process.stdout.write(
-				`Ready in ${Math.round(performance.now() - started)} ms. Serving ${repos.length} repos at ${url}, with the API under ${url}/api\n`,
+				`Ready in ${Math.round(performance.now() - started)} ms. Serving ${context.repos.length} repos at ${url}, with the API under ${url}/api\n`,
 			);
-			return new Promise<number>(() => {});
+			const signal = await new Promise<NodeJS.Signals>((resolve) => {
+				process.once("SIGINT", resolve);
+				process.once("SIGTERM", resolve);
+			});
+			process.stdout.write(`Stopping on ${signal}.\n`);
+			await watcher.close();
+			events.close();
+			server.close();
+			store.close();
+			return 0;
 		},
 	},
 	{
