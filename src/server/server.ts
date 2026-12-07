@@ -1,6 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { BadRequest, type Context, type Reply, routes } from "./routes.ts";
+import { staticFile, UI_DIST } from "./static.ts";
 
 function dispatch(context: Context, method: string, rawUrl: string): Reply {
 	if (method !== "GET")
@@ -29,14 +30,33 @@ function dispatch(context: Context, method: string, rawUrl: string): Reply {
 	return { status: 404, body: { error: `No route for ${pathname}.` } };
 }
 
-/** Serves the JSON API on localhost. Port 0 picks a free port. */
+/** Serves the JSON API under /api and the built UI at every other path, on localhost. Port 0 picks a free port. */
 export function startServer(
 	context: Context,
 	port: number,
 ): Promise<{ url: string; server: http.Server }> {
 	const server = http.createServer((req, res) => {
+		const sendJson = ({ status, body }: Reply) => {
+			res.writeHead(status, {
+				"content-type": "application/json; charset=utf-8",
+			});
+			res.end(JSON.stringify(body));
+		};
+		// A path such as "//a:99999/" reads as a URL with a bad host. Throwing
+		// here, outside any handler, would stop the whole server.
+		const pathname = URL.parse(req.url ?? "/", "http://localhost")?.pathname;
+		if (pathname === undefined)
+			return sendJson({ status: 400, body: { error: "Invalid URL." } });
+		// Everything below runs inside the try: an error that escapes it
+		// would stop the server, not just fail this request.
 		let reply: Reply;
 		try {
+			if (req.method === "GET" && !pathname.startsWith("/api/")) {
+				const file = staticFile(UI_DIST, pathname);
+				res.writeHead(file.status, { "content-type": file.type });
+				res.end(file.body);
+				return;
+			}
 			reply = dispatch(context, req.method ?? "GET", req.url ?? "/");
 		} catch (error) {
 			reply = {
@@ -44,10 +64,7 @@ export function startServer(
 				body: { error: error instanceof Error ? error.message : String(error) },
 			};
 		}
-		res.writeHead(reply.status, {
-			"content-type": "application/json; charset=utf-8",
-		});
-		res.end(JSON.stringify(reply.body));
+		sendJson(reply);
 	});
 	return new Promise((resolve, reject) => {
 		server.once("error", reject);

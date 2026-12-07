@@ -9,9 +9,11 @@
 	},
 	"scripts": {
 		"staithe": "node src/cli.ts",
-		"test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+		"test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\" \"ui/**/*.test.ts\"",
 		"parity": "node scripts/parity.ts",
-		"typecheck": "tsc",
+		"ui:build": "vite build ui",
+		"ui:dev": "vite ui",
+		"typecheck": "tsc && tsc -p ui",
 		"lint": "biome check .",
 		"fix": "biome check --write .",
 		"check": "pnpm typecheck && pnpm lint && pnpm test"
@@ -19,10 +21,17 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10",
 		"@types/node": "^24.19.4",
-		"typescript": "7.0.2"
+		"@types/react": "19.3.0",
+		"@types/react-dom": "19.3.0",
+		"@vitejs/plugin-react": "6.3.0",
+		"typescript": "7.0.2",
+		"vite": "8.3.8"
 	},
 	"packageManager": "pnpm@12.4.2",
 	"dependencies": {
+		"elkjs": "0.12.1",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
 		"yaml": "2.9.1",
 		"zod": "4.6.7"
 	}
