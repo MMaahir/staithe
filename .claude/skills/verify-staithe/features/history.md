@@ -9,6 +9,7 @@ The history tab has one row per component, with a mark on a time axis for each c
 - `history-tooltip` shows a tooltip on hover.
 - `history-open` opens the drilldown on click, and browser back returns to the tab.
 - `history-tabs` switches between Map and History.
+- `history-pick` shows the filtered map after a component is picked in a drilldown opened from History.
 
 ## How to get to it (user POV)
 
@@ -25,6 +26,7 @@ Preconditions:
 - **Tooltip.** Hover an uncovered mark. `.history-tip` is visible.
 - **Open.** Click that mark. `.cs-header h1` appears, and `cs` is one of that component's change sets. Go back, and the history tab shows again.
 - **Tabs.** Click `fieldset.tabs button` `Map`. The map nodes show and `view=history` leaves the URL.
+- **Pick.** Click `History`, click the same mark, then click the first `.mini .node.lit`. The map shows, `component` is set, and `view=history` leaves the URL.
 - **Proof.** `evidence/history/1-history.png` and `2-mark-opens-drilldown.png`. The time from navigation to the first marks is the `renderMs` metric.
 
 ## Gotchas
