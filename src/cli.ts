@@ -2,9 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
+import { discoverRepos } from "./discover.ts";
+import { RepoRoot } from "./domain/events.ts";
+import { defaultIndexPath, openStore } from "./index/store.ts";
+import { formatReport, ingest } from "./ingest.ts";
 import { inferMap, trackedFiles, writeMapFile } from "./map/infer.ts";
 import { compileMap } from "./map/resolve.ts";
 import { MAP_FILE, parseMap } from "./map/schema.ts";
+import { loadRepos } from "./server/repos.ts";
+import { startServer } from "./server/server.ts";
 
 class UsageError extends Error {}
 
@@ -23,7 +29,84 @@ function onlyRepo(positionals: string[]): string {
 	return path.resolve(repo);
 }
 
+// The one repo named, or every repo a harness has worked in.
+async function reposToIngest(positionals: string[]): Promise<RepoRoot[]> {
+	if (positionals.length > 1)
+		throw new UsageError("Expected at most one <repo>.");
+	const [repo] = positionals;
+	return repo === undefined
+		? discoverRepos()
+		: [RepoRoot.parse(path.resolve(repo))];
+}
+
+async function ingestAndReport(index: string, repos: RepoRoot[]) {
+	const store = openStore({ file: index });
+	const started = performance.now();
+	const reports = await ingest(store, repos);
+	for (const report of reports)
+		process.stdout.write(`${formatReport(report)}\n`);
+	process.stdout.write(
+		`Ingested ${repos.length} repos in ${Math.round(performance.now() - started)} ms into ${index}.\n`,
+	);
+	return { store, failed: reports.filter((r) => !r.ok).length };
+}
+
+const indexOption = {
+	index: { type: "string", default: defaultIndexPath() },
+} as const;
+
 const commands: Command[] = [
+	{
+		name: "ingest",
+		args: "[<repo>] [--index <file>]",
+		summary:
+			"Read every source for one repo, or for every repo found in t3code, Claude Code, and Codex history, into the index.",
+		async run(argv) {
+			const { positionals, values } = parseArgs({
+				args: argv,
+				allowPositionals: true,
+				options: indexOption,
+			});
+			const { store, failed } = await ingestAndReport(
+				values.index,
+				await reposToIngest(positionals),
+			);
+			store.close();
+			return failed === 0 ? 0 : 1;
+		},
+	},
+	{
+		name: "serve",
+		args: "[--port <n>] [--maps <dir>] [--index <file>]",
+		summary: `Ingest every discovered repo, then serve the JSON API on localhost. --maps <dir> reads <dir>/<repo folder name>.yaml in place of each repo's ${MAP_FILE}.`,
+		async run(argv) {
+			const { values } = parseArgs({
+				args: argv,
+				options: {
+					...indexOption,
+					port: { type: "string", default: "4477" },
+					maps: { type: "string" },
+				},
+			});
+			const port = Number(values.port);
+			if (!Number.isInteger(port) || port < 0 || port > 65535)
+				throw new UsageError(
+					`--port must be a port number, not "${values.port}".`,
+				);
+			const started = performance.now();
+			const roots = await discoverRepos();
+			const { store } = await ingestAndReport(values.index, roots);
+			const repos = await loadRepos(
+				roots,
+				values.maps === undefined ? null : path.resolve(values.maps),
+			);
+			const { url } = await startServer({ store, repos }, port);
+			process.stdout.write(
+				`Ready in ${Math.round(performance.now() - started)} ms. Serving ${repos.length} repos at ${url}/api/repos\n`,
+			);
+			return new Promise<number>(() => {});
+		},
+	},
 	{
 		name: "map infer",
 		args: "<repo> [--out <file>] [--previous <file>]",

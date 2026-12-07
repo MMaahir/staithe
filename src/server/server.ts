@@ -1,0 +1,59 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { BadRequest, type Context, type Reply, routes } from "./routes.ts";
+
+function dispatch(context: Context, method: string, rawUrl: string): Reply {
+	if (method !== "GET")
+		return { status: 405, body: { error: "Only GET is supported." } };
+	const url = new URL(rawUrl, "http://localhost");
+	let pathname: string;
+	try {
+		pathname = decodeURIComponent(url.pathname);
+	} catch {
+		return {
+			status: 400,
+			body: { error: "The path is not valid percent-encoding." },
+		};
+	}
+	for (const route of routes) {
+		const match = route.pattern.exec(pathname);
+		if (match === null) continue;
+		try {
+			return route.handle(context, match.slice(1), url.searchParams);
+		} catch (error) {
+			if (error instanceof BadRequest)
+				return { status: 400, body: { error: error.message } };
+			throw error;
+		}
+	}
+	return { status: 404, body: { error: `No route for ${pathname}.` } };
+}
+
+/** Serves the JSON API on localhost. Port 0 picks a free port. */
+export function startServer(
+	context: Context,
+	port: number,
+): Promise<{ url: string; server: http.Server }> {
+	const server = http.createServer((req, res) => {
+		let reply: Reply;
+		try {
+			reply = dispatch(context, req.method ?? "GET", req.url ?? "/");
+		} catch (error) {
+			reply = {
+				status: 500,
+				body: { error: error instanceof Error ? error.message : String(error) },
+			};
+		}
+		res.writeHead(reply.status, {
+			"content-type": "application/json; charset=utf-8",
+		});
+		res.end(JSON.stringify(reply.body));
+	});
+	return new Promise((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(port, "127.0.0.1", () => {
+			const { port: bound } = server.address() as AddressInfo;
+			resolve({ url: `http://127.0.0.1:${bound}`, server });
+		});
+	});
+}

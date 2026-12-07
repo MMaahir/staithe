@@ -68,6 +68,7 @@ export type MergedSession = {
 	at: Iso;
 	title: string | null;
 	branch: string | null;
+	pullRequests: number[];
 };
 
 export function createAliases(db: DatabaseSync) {
@@ -162,7 +163,7 @@ export function createAliases(db: DatabaseSync) {
 }
 
 // One session per conversation. Title and branch come from the first member,
-// by source preference, that has one.
+// by source preference, that has one. Linked PRs come from every member.
 export function mergeSessions(
 	sessions: readonly EventOfKind<"session">[],
 	canonicalOf: CanonicalOf,
@@ -183,6 +184,9 @@ export function mergeSessions(
 				at: members.map((s) => s.at).sort()[0] ?? first.at,
 				title: members.find((s) => s.title !== null)?.title ?? null,
 				branch: members.find((s) => s.branch !== null)?.branch ?? null,
+				pullRequests: [
+					...new Set(members.flatMap((s) => s.pullRequests ?? [])),
+				].sort((a, b) => a - b),
 			},
 		];
 	});

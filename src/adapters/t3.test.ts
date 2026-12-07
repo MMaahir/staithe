@@ -40,7 +40,7 @@ const ofKind = <K extends SourceEvent["kind"]>(
 
 const ref = (nativeId: string) => ({ source: "t3", nativeId });
 
-test("emits the repo's threads with title and branch, leaving out deleted threads", async () => {
+test("emits the repo's threads with title, branch, and linked PRs, leaving out deleted threads", async () => {
 	const { events } = await setup().adapter.read({ repo, cursor: null });
 	assert.deepEqual(ofKind(events, "session"), [
 		{
@@ -50,6 +50,7 @@ test("emits the repo's threads with title and branch, leaving out deleted thread
 			ref: ref("thread-keys"),
 			title: "Rotate the API keys",
 			branch: "t3/rotate-keys",
+			pullRequests: [],
 		},
 		{
 			kind: "session",
@@ -58,6 +59,7 @@ test("emits the repo's threads with title and branch, leaving out deleted thread
 			ref: ref("thread-firewall"),
 			title: "Lock down the sandbox network",
 			branch: "firewall",
+			pullRequests: [51],
 		},
 	]);
 });
@@ -198,6 +200,7 @@ test("a t3code thread and a Claude Code session that share a tool call id merge 
 		at: "2026-11-20T08:59:00.000Z",
 		title: "Lock down the sandbox network",
 		branch: "firewall",
+		pullRequests: [51],
 	});
 	assert.equal(store.mergedSessions({ repo }).length, 3);
 
