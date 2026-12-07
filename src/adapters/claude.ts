@@ -163,8 +163,9 @@ function promptText(record: Extract<Known, { type: "user" }>): string | null {
 	return `${command.trim()} ${args.trim()}`.trim();
 }
 
-// Claude Code names a project folder after the folder it ran in.
-const slugOf = (dir: string): string => dir.replace(/[/.]/g, "-");
+// Claude Code names a project folder after the folder it ran in, with every
+// character but a-z, A-Z and 0-9 turned into "-".
+const slugOf = (dir: string): string => dir.replace(/[^a-zA-Z0-9]/g, "-");
 
 // `file` is relative to the projects folder. `byPrefix` marks a folder matched
 // only by the t3code worktree prefix, not by a live workspace's name.
