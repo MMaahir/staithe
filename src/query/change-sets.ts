@@ -251,11 +251,13 @@ export function buildChangeSets(
 		([a, x], [b, y]) => x.size - y.size || a.localeCompare(b),
 	);
 	const claimed = new Set<Sha>();
-	for (const [, shas] of bySize)
+	for (const [branch, shas] of bySize) {
 		for (const sha of shas) {
 			if (claimed.has(sha)) shas.delete(sha);
 			else claimed.add(sha);
 		}
+		if (shas.size === 0) branchCommits.delete(branch);
+	}
 
 	const prSessions = new Map<number, Session[]>();
 	const branchSessions = new Map<string, Session[]>();
