@@ -47,14 +47,16 @@ export function startServer(
 		const pathname = URL.parse(req.url ?? "/", "http://localhost")?.pathname;
 		if (pathname === undefined)
 			return sendJson({ status: 400, body: { error: "Invalid URL." } });
-		if (req.method === "GET" && !pathname.startsWith("/api/")) {
-			const file = staticFile(UI_DIST, pathname);
-			res.writeHead(file.status, { "content-type": file.type });
-			res.end(file.body);
-			return;
-		}
+		// Everything below runs inside the try: an error that escapes it
+		// would stop the server, not just fail this request.
 		let reply: Reply;
 		try {
+			if (req.method === "GET" && !pathname.startsWith("/api/")) {
+				const file = staticFile(UI_DIST, pathname);
+				res.writeHead(file.status, { "content-type": file.type });
+				res.end(file.body);
+				return;
+			}
 			reply = dispatch(context, req.method ?? "GET", req.url ?? "/");
 		} catch (error) {
 			reply = {
