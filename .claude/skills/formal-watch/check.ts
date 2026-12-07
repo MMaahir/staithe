@@ -12,7 +12,7 @@ const TLA_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VER
 const TLA_SHA256 =
 	"936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
 // The commit whose covered code the model was last confirmed against.
-const SYNC_COMMIT = "abd010b2576cd3cf754c6645df2b570f4816602d";
+const SYNC_COMMIT = "eff9c811632aba156657146261e84ca33db8393f";
 
 // Each config, and what TLC must report for it: "pass" or the property that
 // breaks. A finding is a break in the current code; a mutant is a broken
