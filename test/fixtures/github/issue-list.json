@@ -1,0 +1,18 @@
+[
+	{
+		"createdAt": "2026-10-01T08:00:00Z",
+		"number": 10,
+		"state": "CLOSED",
+		"title": "The sandbox can reach the LAN",
+		"updatedAt": "2026-10-03T08:00:06Z",
+		"url": "https://github.com/example/demo/issues/10"
+	},
+	{
+		"createdAt": "2026-10-05T08:00:00Z",
+		"number": 15,
+		"state": "OPEN",
+		"title": "Document the install steps",
+		"updatedAt": "2026-10-07T09:00:00Z",
+		"url": "https://github.com/example/demo/issues/15"
+	}
+]
