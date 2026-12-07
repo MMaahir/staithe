@@ -129,6 +129,57 @@ test("close stops reading changes", async () => {
 	assert.deepEqual(messages, []);
 });
 
+// Throws in place of the next `failures` reads.
+const failing =
+	(failures: { left: number }) =>
+	(adapter: Adapter): Adapter => ({
+		source: adapter.source,
+		async read(input) {
+			if (failures.left > 0) {
+				failures.left--;
+				throw new Error("database is locked");
+			}
+			return adapter.read(input);
+		},
+	});
+
+test("a source whose live read throws is read again", async () => {
+	const failures = { left: 0 };
+	const { projectsDir, store, messages, logged, watcher } = await watching(
+		failing(failures),
+	);
+	failures.left = 1;
+	fs.appendFileSync(transcriptIn(projectsDir), `${editLine()}\n`);
+	await until(() => messages.length > 0);
+	await watcher.close();
+
+	assert.equal(failures.left, 0);
+	assert.ok(hasEdit(store, "toolu_live"));
+	assert.deepEqual(messages, [{ type: "repo", id: "demo" }]);
+	assert.equal(logged.length, 1);
+});
+
+test("a source that keeps failing is read less and less often", async () => {
+	const failures = { left: Number.POSITIVE_INFINITY };
+	let reads = 0;
+	const { watcher } = await watching((adapter) => {
+		const inner = failing(failures)(adapter);
+		return {
+			source: inner.source,
+			read: (input) => {
+				reads++;
+				return inner.read(input);
+			},
+		};
+	});
+	// 30 debounces after the startup read: retries come 2, 6, 14, and 30
+	// debounces after it, plus a read the fixture copy's fs events can start.
+	// Retrying every debounce would make 30.
+	await sleep(debounceMs * 24);
+	await watcher.close();
+	assert.ok(reads >= 3 && reads <= 7, `${reads} reads`);
+});
+
 test("a line written during the startup read is read when startup ends", async () => {
 	let startup = true;
 	const { store, messages, watcher } = await watching(

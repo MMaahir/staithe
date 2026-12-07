@@ -61,6 +61,27 @@ const noChanges = (): Changes => ({
 const isEmpty = (c: Changes): boolean =>
 	c.claude.size + c.codex.size + c.all.size + c.git.size === 0;
 
+function addAll(to: Changes, from: Changes): void {
+	for (const file of from.claude) to.claude.add(file);
+	for (const file of from.codex) to.codex.add(file);
+	for (const source of from.all) to.all.add(source);
+	for (const root of from.git) to.git.add(root);
+}
+
+// The changes that read again each source these reports failed on. GitHub
+// is left to its poll.
+function unread(reports: readonly IngestReport[]): Changes {
+	const again = noChanges();
+	for (const report of reports)
+		if (report.ok || report.source === "github") continue;
+		else if (report.source === "git") again.git.add(report.repo);
+		else again.all.add(report.source);
+	return again;
+}
+
+// The longest a failed source waits before it is read again.
+const maxRetryMs = 60_000;
+
 // Watches every source the adapters read, then reads `roots` in full; `ready`
 // gives that read's reports. After each later burst of writes, it reads only
 // the sources that changed, for only the repos they belong to, from each
@@ -87,6 +108,10 @@ export function watchSources({
 	let running: Promise<void> | null = null;
 	let closed = false;
 	let githubAt = Date.now();
+	// Sources whose read threw, waiting for retryTimer.
+	let retry = noChanges();
+	let retryTimer: NodeJS.Timeout | null = null;
+	let retries = 0;
 
 	// The repo each Claude Code project folder, Codex session file, and t3code
 	// workspace leads to. A folder outside any repo is not kept, because an
@@ -161,16 +186,45 @@ export function watchSources({
 		if (running !== null || closed) return;
 		const batch = changes;
 		changes = noChanges();
-		running = read(batch)
-			.catch((error: unknown) =>
+		track(
+			read(batch).catch((error: unknown) => {
 				log(
 					`Live refresh failed: ${error instanceof Error ? error.message : String(error)}`,
-				),
-			)
-			.finally(() => {
-				running = null;
+				);
+				return batch;
+			}),
+		);
+	}
+
+	// Runs `work` as the one read in progress. When it ends, the sources it
+	// could not read wait for a retry, and changes that came in meanwhile are
+	// read next.
+	function track(work: Promise<Changes>): void {
+		running = work.then(retryLater).finally(() => {
+			running = null;
+			schedule();
+		});
+	}
+
+	// Each retry in a row waits twice as long as the last, so a source that
+	// keeps failing is not read in a loop, and new writes are not held up.
+	function retryLater(failed: Changes): void {
+		if (isEmpty(failed)) {
+			if (retryTimer === null) retries = 0;
+			return;
+		}
+		addAll(retry, failed);
+		if (retryTimer !== null || closed) return;
+		retries++;
+		retryTimer = setTimeout(
+			() => {
+				retryTimer = null;
+				addAll(changes, retry);
+				retry = noChanges();
 				schedule();
-			});
+			},
+			Math.min(debounceMs * 2 ** retries, maxRetryMs),
+		);
 	}
 
 	const isKnown = (root: RepoRoot) =>
@@ -193,13 +247,14 @@ export function watchSources({
 			.map((repo) => repo.root);
 	}
 
-	async function t3NewRoots(): Promise<RepoRoot[]> {
+	// The repos of t3code's workspaces, or null when they cannot be listed.
+	async function t3NewRoots(): Promise<RepoRoot[] | null> {
 		let workspaces: string[];
 		try {
 			workspaces = t3Workspaces(dirs.t3Database);
 		} catch (error) {
 			log(`Cannot list t3code projects: ${(error as Error).message}`);
-			return [];
+			return null;
 		}
 		const roots: RepoRoot[] = [];
 		for (const ws of workspaces) {
@@ -209,7 +264,10 @@ export function watchSources({
 		return roots;
 	}
 
-	async function read(batch: Changes): Promise<void> {
+	// Reads `batch` and returns the changes it could not read.
+	async function read(batch: Changes): Promise<Changes> {
+		const failed: IngestReport[] = [];
+		let t3Unlisted = false;
 		const work = new Map<RepoRoot, Set<Source>>();
 		const found = new Set<RepoRoot>();
 		const add = (root: RepoRoot, source: Source) => {
@@ -224,8 +282,11 @@ export function watchSources({
 			const root = await rootOf(codexRoots, file, () => codexCwd(file));
 			if (root !== null) add(root, "codex");
 		}
-		if (batch.all.has("t3"))
-			for (const root of await t3NewRoots()) add(root, "t3");
+		if (batch.all.has("t3")) {
+			const t3 = await t3NewRoots();
+			t3Unlisted = t3 === null;
+			for (const root of t3 ?? []) add(root, "t3");
+		}
 		for (const root of batch.git) add(root, "git");
 
 		if (found.size > 0) {
@@ -245,7 +306,11 @@ export function watchSources({
 					[root],
 					adapters.filter((a) => sources.has(a.source)),
 				);
-				for (const report of reports) if (!report.ok) log(formatReport(report));
+				for (const report of reports)
+					if (!report.ok) {
+						log(formatReport(report));
+						failed.push(report);
+					}
 				let refsMoved = false;
 				if (sources.has("git")) {
 					const refs = await readRefs(root);
@@ -262,13 +327,16 @@ export function watchSources({
 				return wrote || refsMoved ? [root] : [];
 			}),
 		);
-		if (closed) return;
+		const again = unread(failed);
+		if (t3Unlisted) again.all.add("t3");
+		if (closed) return again;
 		if (found.size > 0) hub.publish({ type: "repos" });
 		for (const root of changed.flat()) {
 			const repo = context.repos.find((r) => r.root === root);
 			if (repo !== undefined && !found.has(root))
 				hub.publish({ type: "repo", id: repo.id });
 		}
+		return again;
 	}
 
 	watch(dirs.claudeProjects, true, (file) => {
@@ -300,16 +368,8 @@ export function watchSources({
 		context.repos = await loadRepos(roots, mapsDir);
 		return reports;
 	});
-	running = ready
-		// A failed startup reaches the caller through `ready`.
-		.then(
-			() => {},
-			() => {},
-		)
-		.finally(() => {
-			running = null;
-			schedule();
-		});
+	// A startup that throws reaches the caller through `ready`.
+	track(ready.then(unread, noChanges));
 
 	// GitHub has no local file to watch, so it is read on a timer, and only
 	// while a page is open to show what it finds.
@@ -330,6 +390,7 @@ export function watchSources({
 			closed = true;
 			clearInterval(poll);
 			if (timer !== null) clearTimeout(timer);
+			if (retryTimer !== null) clearTimeout(retryTimer);
 			for (const watcher of watchers.values()) watcher.close();
 			watchers.clear();
 			await running;

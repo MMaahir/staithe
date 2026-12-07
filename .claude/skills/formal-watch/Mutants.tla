@@ -5,7 +5,7 @@
 (***************************************************************************)
 EXTENDS LiveRefresh
 
-\* src/watch.ts flush: `.finally(() => { running = null; })` with no
+\* src/watch.ts track: `.finally(() => { running = null; })` with no
 \* schedule(), so changes that arrived during the read wait for a new event.
 NoScheduleAfterRead == timer
 
@@ -20,5 +20,8 @@ WatchedAfterStart == FALSE
 \* src/watch.ts rootOf: a folder outside any repo is cached as null, so a
 \* later `git init` there goes unseen.
 CachedNull == "null"
+
+\* src/watch.ts track: what a read failed on is dropped instead of retried.
+NotRetried(f) == NoChanges
 
 =============================================================================
