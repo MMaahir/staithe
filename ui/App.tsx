@@ -146,6 +146,7 @@ export function App() {
 		repos?.[0] ??
 		null;
 
+	// A new repo list gives a new `repo` object, which reloads its change sets.
 	useLive(repo?.id ?? null, () => {
 		setLiveTick((tick) => tick + 1);
 		fetchRepos().then(setRepos, (e: Error) => setReposError(e.message));
