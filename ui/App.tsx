@@ -301,7 +301,9 @@ export function App() {
 					map={map}
 					defaultBranch={repo?.defaultBranch ?? "main"}
 					onBack={() => update({ changeSet: null })}
-					onPickComponent={(id) => update({ changeSet: null, component: id })}
+					onPickComponent={(id) =>
+						update({ changeSet: null, component: id, view: "map" })
+					}
 				/>
 			)}
 			{route.view === "history" && (
