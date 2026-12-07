@@ -31,11 +31,15 @@ const day = new Intl.DateTimeFormat(undefined, {
 const count = new Intl.NumberFormat();
 
 // The command that writes the map file Staithe reads for this repo.
-function inferCommand(repo: RepoInfo): string {
-	const own = `${repo.root}/staithe.map.yaml`;
-	return repo.map.file === own
-		? `staithe map infer ${repo.root}`
-		: `staithe map infer ${repo.root} --out ${repo.map.file}`;
+// The command that writes this repo's map. `--out` appears only when the map
+// lives outside the repo, as it does under `staithe serve --maps`.
+export function inferCommand(
+	repo: RepoInfo,
+	{ multiline = false }: { multiline?: boolean } = {},
+): string {
+	const command = `staithe map infer ${repo.root}`;
+	if (repo.map.file === `${repo.root}/staithe.map.yaml`) return command;
+	return `${command}${multiline ? " \\\n  " : " "}--out ${repo.map.file}`;
 }
 
 // Re-renders every minute so "4 min ago" stays true on a screen left open.
