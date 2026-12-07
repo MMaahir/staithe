@@ -195,6 +195,58 @@ test("reads nothing for a repo with no Claude Code history", async () => {
 	assert.deepEqual(result, { events: [], cursor: "{}", skipped: 0 });
 });
 
+// A home and a git that list one live worktree, `/work/demo-feature`. The
+// fixture also holds a removed t3code worktree of this repo and one of
+// `demo-web`, whose project folder name starts the same way.
+const withWorktrees = {
+	home: "/home/dev",
+	git: async () => "worktree /work/demo\n\nworktree /work/demo-feature\n",
+};
+
+test("reads sessions from live and removed worktrees and files their edits under the repo", async () => {
+	const { projectsDir } = copyClaudeFixture();
+	const adapter = createAdapter({ projectsDir, ...withWorktrees });
+	const { events } = await adapter.read({ repo, cursor: null });
+	assert.deepEqual(
+		ofKind(events, "session").map((s) => [s.ref.nativeId, s.branch]),
+		[
+			["session-gone", "t3/gone"],
+			["session-one", "firewall"],
+			["session-two", null],
+			["session-live", "feature/routes"],
+		],
+	);
+	const edits = new Map(
+		ofKind(events, "edit").map((e) => [e.ref.nativeId, e.target]),
+	);
+	assert.deepEqual(edits.get("toolu_live_write"), {
+		kind: "repo",
+		path: "docs/routes.md",
+	});
+	assert.deepEqual(edits.get("toolu_gone_write"), {
+		kind: "repo",
+		path: "ansible/requirements.yml",
+	});
+	assert.deepEqual(edits.get("toolu_gone_sibling"), {
+		kind: "outside",
+		absPath: "/home/dev/.t3/worktrees/demo-web/t3-other/index.html",
+		role: "other",
+	});
+});
+
+test("keeps a session in the repo's own folder that ran under the repo's old name", async () => {
+	const { projectsDir } = copyClaudeFixture();
+	fs.writeFileSync(
+		path.join(projectsDir, "-work-demo", "session-renamed.jsonl"),
+		`${JSON.stringify({ type: "user", uuid: "pr1", timestamp: "2026-11-25T08:00:00Z", cwd: "/work/demo-before-rename", message: { content: "Rename the project." } })}\n`,
+	);
+	const adapter = createAdapter({ projectsDir, ...withWorktrees });
+	const { events } = await adapter.read({ repo, cursor: null });
+	assert.ok(
+		ofKind(events, "session").some((s) => s.ref.nativeId === "session-renamed"),
+	);
+});
+
 test("finds the history of a repo whose path has characters Claude Code replaces", async () => {
 	const { adapter, projectsDir } = setup();
 	// Claude Code turns every character but a-z, A-Z and 0-9 into "-".
