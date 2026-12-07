@@ -199,12 +199,19 @@ export function dedupeEdits(
 	canonicalOf: CanonicalOf,
 ): EventOfKind<"edit">[] {
 	const best = new Map<string, EventOfKind<"edit">>();
+	const diffs = new Map<string, string>();
 	for (const edit of edits) {
 		const current = best.get(edit.ref.nativeId);
 		if (current === undefined || byRank(edit, current) < 0)
 			best.set(edit.ref.nativeId, edit);
+		if (edit.diff !== null && !diffs.has(edit.ref.nativeId))
+			diffs.set(edit.ref.nativeId, edit.diff);
 	}
 	return edits
 		.filter((edit) => best.get(edit.ref.nativeId) === edit)
-		.map((edit) => ({ ...edit, session: canonicalOf(edit.session) }));
+		.map((edit) => ({
+			...edit,
+			session: canonicalOf(edit.session),
+			diff: edit.diff ?? diffs.get(edit.ref.nativeId) ?? null,
+		}));
 }
