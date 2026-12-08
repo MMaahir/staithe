@@ -228,6 +228,17 @@ test("a compressed session that fails to decompress counts as one skipped record
 	assert.equal(skipped, 2);
 });
 
+test("a compressed session that cannot be opened fails the read instead of the process", async () => {
+	const dir = copyFixtures();
+	const file = path.join(
+		dir,
+		`archived_sessions/rollout-2025-06-01T09-00-00-${ZIPPED.replace(/5$/, "6")}.jsonl.zst`,
+	);
+	fs.writeFileSync(file, "");
+	fs.chmodSync(file, 0o000);
+	await assert.rejects(readAll(dir), { code: "EACCES" });
+});
+
 test("a second read with the cursor skips unchanged files", async () => {
 	const dir = copyFixtures();
 	const adapter = createAdapter({ codexHome: dir });
