@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
 import { z } from "zod";
@@ -315,8 +316,10 @@ async function readSessionText(file: string): Promise<string | null> {
 // decompressing them. Null when the line can't be read.
 async function readFirstLine(file: string): Promise<string | null> {
 	const source = createReadStream(file);
+	// pipeline, not pipe: pipe drops the file's open error, which then
+	// throws as an unhandled stream error and stops the process.
 	const stream = file.endsWith(".zst")
-		? source.pipe(zlib.createZstdDecompress())
+		? pipeline(source, zlib.createZstdDecompress(), () => {})
 		: source;
 	stream.setEncoding("utf8");
 	let head = "";
