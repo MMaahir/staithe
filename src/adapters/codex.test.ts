@@ -419,3 +419,36 @@ test("a session continued in a second file keeps one session event and its start
 		["msg_s1", "msg_s3"],
 	);
 });
+
+test("reads a session with more events than a call can take as arguments", async () => {
+	const dir = copyFixtures();
+	const id = "0190c0de-0000-7000-8000-000000000009";
+	const count = 300_000;
+	const record = (type: string, payload: object) =>
+		JSON.stringify({ timestamp: "2026-12-05T09:00:00.000Z", type, payload });
+	const lines = [
+		record("session_meta", {
+			id,
+			timestamp: "2026-12-05T09:00:00.000Z",
+			cwd: repo,
+		}),
+		...Array.from({ length: count }, (_, i) =>
+			record("response_item", {
+				type: "message",
+				role: "user",
+				content: [{ type: "input_text", text: `Prompt ${i}` }],
+			}),
+		),
+	];
+	const folder = path.join(dir, "sessions", "2026", "12", "05");
+	fs.mkdirSync(folder, { recursive: true });
+	fs.writeFileSync(
+		path.join(folder, `rollout-2026-12-05T09-00-00-${id}.jsonl`),
+		`${lines.join("\n")}\n`,
+	);
+	const { events } = await readAll(dir);
+	const prompts = ofKind(events, "prompt").filter(
+		(p) => p.session.nativeId === id,
+	);
+	assert.equal(prompts.length, count);
+});

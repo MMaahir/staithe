@@ -415,7 +415,7 @@ export function createAdapter({
 					continue;
 				}
 				const result = readSession(text, repo, workspaces, targetOf, titles);
-				events.push(...result.events);
+				for (const event of result.events) events.push(event);
 				skipped += result.skipped;
 			}
 			return { events, cursor: JSON.stringify({ files: next }), skipped };
