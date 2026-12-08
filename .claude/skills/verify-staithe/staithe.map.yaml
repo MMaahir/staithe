@@ -1,0 +1,84 @@
+# A hand-written system map for the staithe repo. `vs.mjs launch` copies it to
+# <run>/state/maps/staithe.yaml and serves with --maps, so no journey writes
+# staithe.map.yaml into a repo or runs `map infer`, which calls a paid model.
+# Every file tracked at any commit in the plan stack is claimed exactly once.
+components:
+  - id: cli
+    label: CLI
+    layer: Entry
+    globs: [src/cli.ts, src/cli.test.ts]
+  - id: sources
+    label: Source adapters
+    layer: Ingest
+    globs: [src/adapters/**, src/discover.ts, src/ingest.ts]
+  - id: watcher
+    label: Live watcher
+    layer: Ingest
+    globs: [src/watch.ts, src/watch.test.ts]
+  - id: index
+    label: Event index
+    layer: Storage
+    globs: [src/domain/**, src/index/**]
+  - id: system-map
+    label: System map
+    layer: Storage
+    globs: [src/map/**]
+  - id: queries
+    label: Change-set queries
+    layer: Query
+    globs: [src/query/**]
+  - id: server
+    label: HTTP API
+    layer: Serve
+    globs: [src/server/**]
+  - id: ui-shell
+    label: UI shell
+    layer: UI
+    globs: [ui/*]
+  - id: ui-map
+    label: Map screen
+    layer: UI
+    globs: [ui/map/**]
+  - id: ui-change-set
+    label: Change-set drilldown
+    layer: UI
+    globs: [ui/change-set/**]
+  - id: ui-history
+    label: History tab
+    layer: UI
+    globs: [ui/history/**]
+  - id: ui-repos
+    label: All-repos screen
+    layer: UI
+    globs: [ui/repos/**]
+  - id: tooling
+    label: Build and checks
+    layer: Tooling
+    globs:
+      - package.json
+      - pnpm-lock.yaml
+      - tsconfig.json
+      - biome.json
+      - .gitignore
+      - .github/**
+      - scripts/**
+      - test/**
+  - id: docs
+    label: Docs and skills
+    layer: Docs
+    globs: [docs/**, prototypes/**, .claude/**]
+edges:
+  - { from: cli, to: sources, label: ingests }
+  - { from: cli, to: server, label: serves }
+  - { from: cli, to: system-map, label: checks }
+  - { from: sources, to: index, label: writes }
+  - { from: watcher, to: sources, label: re-reads }
+  - { from: watcher, to: server, label: pushes changes }
+  - { from: server, to: queries }
+  - { from: queries, to: index }
+  - { from: queries, to: system-map }
+  - { from: ui-shell, to: server, label: fetches }
+  - { from: ui-shell, to: ui-map }
+  - { from: ui-shell, to: ui-change-set }
+  - { from: ui-shell, to: ui-history }
+  - { from: ui-shell, to: ui-repos }
