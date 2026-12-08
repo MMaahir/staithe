@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Iso } from "../domain/events.ts";
 import type { Store } from "../index/store.ts";
+import { repoActivity } from "../query/activity.ts";
 import {
 	buildChangeSets,
 	componentsOf,
@@ -43,11 +44,17 @@ function bound(query: URLSearchParams, name: string): Iso | null {
 	return parsed.data;
 }
 
+// The all-repos screen counts sessions and active branches over this window.
+const ACTIVITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 function repoView(context: Context, repoId: string) {
 	const repo = context.repos.find((r) => r.id === repoId);
-	if (repo === undefined) return null;
+	return repo === undefined ? null : viewOf(context.store, repo);
+}
+
+function viewOf(store: Store, repo: Repo) {
 	const map = loadMap(repo.mapFile);
-	const history = readHistory(context.store, repo.root);
+	const history = readHistory(store, repo.root);
 	return {
 		repo,
 		map,
@@ -61,22 +68,29 @@ function repoView(context: Context, repoId: string) {
 export const routes: Route[] = [
 	{
 		pattern: /^\/api\/repos$/,
-		handle: (context) => ({
-			status: 200,
-			body: context.repos.map((repo) => {
-				const map = loadMap(repo.mapFile);
-				return {
-					id: repo.id,
-					root: repo.root,
-					defaultBranch: repo.refs.defaultBranch,
-					map: {
-						file: repo.mapFile,
-						status: map.status,
-						...(map.status === "invalid" ? { error: map.error } : {}),
-					},
-				};
-			}),
-		}),
+		handle(context) {
+			const since = Iso.parse(
+				new Date(Date.now() - ACTIVITY_WINDOW_MS).toISOString(),
+			);
+			return {
+				status: 200,
+				body: context.repos.map((repo) => {
+					const view = viewOf(context.store, repo);
+					const { map } = view;
+					return {
+						id: repo.id,
+						root: repo.root,
+						defaultBranch: repo.refs.defaultBranch,
+						map: {
+							file: repo.mapFile,
+							status: map.status,
+							...(map.status === "invalid" ? { error: map.error } : {}),
+						},
+						activity: repoActivity({ repoId: repo.id, since, ...view }),
+					};
+				}),
+			};
+		},
 	},
 	{
 		pattern: /^\/api\/repos\/([^/]+)\/map$/,

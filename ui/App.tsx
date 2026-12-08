@@ -13,9 +13,12 @@ import { useLive } from "./live.ts";
 import { type Layout, layoutMap } from "./map/layout.ts";
 import { MapView } from "./map/MapView.tsx";
 import { activeChangeSet, groupChangeSets } from "./map/selection.ts";
+import { inPlace, ReposScreen } from "./repos/ReposScreen.tsx";
 import { formatRoute, parseRoute, type Route, WINDOWS } from "./route.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOME = { repo: null, changeSet: null, component: null };
+const pageOf = (r: Route) => `${r.repo}/${r.changeSet}`;
 
 let canvas: CanvasRenderingContext2D | null = null;
 function measure(text: string, font: string): number {
@@ -111,26 +114,28 @@ export function App() {
 	const [liveTick, setLiveTick] = useState(0);
 	const respondedAt = useRef<number | null>(null);
 	const measured = useRef(false);
-	// The change set the current history entry shows, so opening one adds an entry.
-	const shown = useRef(route.changeSet);
+	// The repo and change set the current history entry shows, so opening one adds an entry.
+	const shown = useRef(pageOf(route));
 	// Layouts by map content, so a new time window does not lay the map out again.
 	const layouts = useRef(new Map<string, Layout>());
 
 	const update = (patch: Partial<Route>) =>
 		setRoute((r) => ({ ...r, ...patch }));
+	const linkTo = (patch: Partial<Route>) =>
+		inPlace(formatRoute({ ...route, ...patch }) || "/", () => update(patch));
 
 	useEffect(() => {
 		const url = formatRoute(route) || "/";
-		if (route.changeSet === shown.current)
+		if (pageOf(route) === shown.current)
 			window.history.replaceState(null, "", url);
 		else window.history.pushState(null, "", url);
-		shown.current = route.changeSet;
+		shown.current = pageOf(route);
 	}, [route]);
 
 	useEffect(() => {
 		const onPop = () => {
 			const popped = parseRoute(window.location.search);
-			shown.current = popped.changeSet;
+			shown.current = pageOf(popped);
 			setRoute(popped);
 		};
 		window.addEventListener("popstate", onPop);
@@ -141,11 +146,7 @@ export function App() {
 		fetchRepos().then(setRepos, (e: Error) => setReposError(e.message));
 	}, []);
 
-	const repo =
-		repos?.find((r) => r.id === route.repo) ??
-		repos?.find((r) => r.map.status === "ok") ??
-		repos?.[0] ??
-		null;
+	const repo = repos?.find((r) => r.id === route.repo) ?? null;
 
 	// A new repo list gives a new `repo` object, which reloads its change sets.
 	useLive(repo?.id ?? null, () => {
@@ -248,8 +249,15 @@ export function App() {
 
 	return (
 		<div className="app">
-			<header>
+			<header className={repo === null ? "home" : undefined}>
 				<span className="wordmark">Staithe</span>
+				<a
+					className="crumb"
+					aria-current={repo === null ? "page" : undefined}
+					{...linkTo(HOME)}
+				>
+					All repos
+				</a>
 				<label className="picker">
 					<span className="sr-only">Repo</span>
 					<select
@@ -293,7 +301,13 @@ export function App() {
 					))}
 				</fieldset>
 			</header>
-			{route.changeSet !== null && (
+			{repo === null && (
+				<ReposScreen
+					repos={repos}
+					link={(id, changeSet) => linkTo({ ...HOME, repo: id, changeSet })}
+				/>
+			)}
+			{repo !== null && route.changeSet !== null && (
 				<ChangeSetView
 					id={route.changeSet}
 					refreshKey={liveTick}
@@ -306,7 +320,7 @@ export function App() {
 					}
 				/>
 			)}
-			{route.view === "history" && (
+			{repo !== null && route.view === "history" && (
 				<HistoryView
 					hidden={route.changeSet !== null}
 					map={map}
@@ -317,7 +331,11 @@ export function App() {
 				/>
 			)}
 			{/* Hidden, not unmounted, so the list keeps its scroll when you come back. */}
-			<main hidden={route.changeSet !== null || route.view === "history"}>
+			<main
+				hidden={
+					repo === null || route.changeSet !== null || route.view === "history"
+				}
+			>
 				{/* biome-ignore lint/a11y/useKeyWithClickEvents: Escape clears the selection from the keyboard. */}
 				<section
 					className="stage"

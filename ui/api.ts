@@ -1,16 +1,18 @@
+import type { RepoActivity } from "../src/query/activity.ts";
 import type {
 	ChangeSetDetail,
 	ChangeSetSummary,
 } from "../src/query/change-sets.ts";
 import type { MapState } from "../src/server/repos.ts";
 
-export type { ChangeSetDetail, ChangeSetSummary, MapState };
+export type { ChangeSetDetail, ChangeSetSummary, MapState, RepoActivity };
 
 export type RepoInfo = {
 	id: string;
 	root: string;
 	defaultBranch: string;
 	map: { file: string; status: MapState["status"]; error?: string };
+	activity: RepoActivity;
 };
 
 async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
