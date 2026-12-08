@@ -40,7 +40,13 @@ const byRank = (a: Ranked, b: Ranked): number =>
 			: b.at === null
 				? -1
 				: a.at.localeCompare(b.at)) ||
-	a.ref.nativeId.localeCompare(b.ref.nativeId);
+	byCodeUnits(a.ref.nativeId, b.ref.nativeId);
+
+// localeCompare returns 0 for distinct ids that are canonically equivalent,
+// such as "s\u00e9" and "se\u0301". A tie would let the shared-edit query's
+// row order, which follows write order, pick the canonical session.
+const byCodeUnits = (a: string, b: string): number =>
+	a < b ? -1 : a > b ? 1 : 0;
 
 const refKey = (ref: NativeRef): string => `${ref.source}:${ref.nativeId}`;
 

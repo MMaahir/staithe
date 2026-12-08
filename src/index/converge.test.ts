@@ -355,13 +355,11 @@ test("unique edits converge however the events are written", {
 	);
 });
 
-// Finding, outside the generator's ASCII ids: byRank breaks ties with
-// localeCompare, which calls "s\u00e9" and "se\u0301" equal. Two t3 sessions
-// with those ids and no session event tie, so refresh keeps whichever the
-// shared-edit query returns first, and that follows write order.
+// Outside the generator's ASCII ids: localeCompare calls "s\u00e9" and
+// "se\u0301" equal. When byRank used it, two t3 sessions with those ids and no
+// session event tied, and the canonical one followed write order.
 test("the canonical session ignores write order for canonically equivalent ids", {
 	skip: needsMerging,
-	todo: "finding against byRank in aliases.ts",
 }, () => {
 	const repo = app;
 	const edit = (source: Source, call: string, session: string) =>
