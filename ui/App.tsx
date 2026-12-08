@@ -8,6 +8,7 @@ import {
 } from "./api.ts";
 import { ChangeSetList } from "./ChangeSetList.tsx";
 import { ChangeSetView } from "./change-set/ChangeSetView.tsx";
+import { HistoryView } from "./history/HistoryView.tsx";
 import { useLive } from "./live.ts";
 import { type Layout, layoutMap } from "./map/layout.ts";
 import { MapView } from "./map/MapView.tsx";
@@ -264,6 +265,19 @@ export function App() {
 						))}
 					</select>
 				</label>
+				<fieldset className="windows tabs">
+					<legend className="sr-only">View</legend>
+					{(["map", "history"] as const).map((view) => (
+						<button
+							type="button"
+							key={view}
+							aria-pressed={route.view === view}
+							onClick={() => update({ view, changeSet: null })}
+						>
+							{view === "map" ? "Map" : "History"}
+						</button>
+					))}
+				</fieldset>
 				{repo !== null && <span className="root">{repo.root}</span>}
 				<fieldset className="windows">
 					<legend className="sr-only">Time window</legend>
@@ -287,11 +301,23 @@ export function App() {
 					map={map}
 					defaultBranch={repo?.defaultBranch ?? "main"}
 					onBack={() => update({ changeSet: null })}
-					onPickComponent={(id) => update({ changeSet: null, component: id })}
+					onPickComponent={(id) =>
+						update({ changeSet: null, component: id, view: "map" })
+					}
+				/>
+			)}
+			{route.view === "history" && (
+				<HistoryView
+					hidden={route.changeSet !== null}
+					map={map}
+					changeSets={load.status === "ok" ? changeSets : null}
+					error={load.status === "error" ? load.error : null}
+					days={route.days}
+					onOpen={(id) => update({ changeSet: id, repo: repo?.id ?? null })}
 				/>
 			)}
 			{/* Hidden, not unmounted, so the list keeps its scroll when you come back. */}
-			<main hidden={route.changeSet !== null}>
+			<main hidden={route.changeSet !== null || route.view === "history"}>
 				{/* biome-ignore lint/a11y/useKeyWithClickEvents: Escape clears the selection from the keyboard. */}
 				<section
 					className="stage"

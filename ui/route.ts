@@ -5,6 +5,7 @@ export type Route = {
 	days: number | null;
 	changeSet: string | null;
 	component: string | null;
+	view: "map" | "history";
 };
 
 export const WINDOWS: readonly { days: number | null; label: string }[] = [
@@ -24,6 +25,7 @@ export function parseRoute(search: string): Route {
 		days: known === undefined ? DEFAULT_DAYS : known.days,
 		changeSet: q.get("cs"),
 		component: q.get("component"),
+		view: q.get("view") === "history" ? "history" : "map",
 	};
 }
 
@@ -33,6 +35,7 @@ export function formatRoute(route: Route): string {
 	if (route.days !== DEFAULT_DAYS) q.set("days", String(route.days ?? "all"));
 	if (route.changeSet !== null) q.set("cs", route.changeSet);
 	if (route.component !== null) q.set("component", route.component);
+	if (route.view === "history") q.set("view", "history");
 	const s = q.toString();
 	return s === "" ? "" : `?${s}`;
 }
