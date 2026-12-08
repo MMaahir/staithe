@@ -13,7 +13,7 @@ import { useLive } from "./live.ts";
 import { type Layout, layoutMap } from "./map/layout.ts";
 import { MapView } from "./map/MapView.tsx";
 import { activeChangeSet, groupChangeSets } from "./map/selection.ts";
-import { inPlace, ReposScreen } from "./repos/ReposScreen.tsx";
+import { inferCommand, inPlace, ReposScreen } from "./repos/ReposScreen.tsx";
 import { formatRoute, parseRoute, type Route, WINDOWS } from "./route.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,13 +34,6 @@ type Load =
 	| { status: "ok"; repoId: string; data: RepoData; layout: Layout | null };
 
 // The command that writes the map file Staithe reads for this repo.
-function inferCommand(repo: RepoInfo): string {
-	const own = `${repo.root}/staithe.map.yaml`;
-	return repo.map.file === own
-		? `staithe map infer ${repo.root}`
-		: `staithe map infer ${repo.root} \\\n  --out ${repo.map.file}`;
-}
-
 function windowLabel(days: number | null): string {
 	return days === null ? "all time" : `the last ${days} days`;
 }
@@ -385,7 +378,7 @@ export function App() {
 										An agent can infer one from the code. Run this, then reload:
 									</p>
 									<pre>
-										<code>{inferCommand(repo)}</code>
+										<code>{inferCommand(repo, { multiline: true })}</code>
 									</pre>
 									<p className="muted">
 										Until then, the change sets are listed without the
