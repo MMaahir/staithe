@@ -44,9 +44,11 @@ export default async function parity(ctx) {
 			.split("\n")
 			.filter((l) => /^\S+\/\S+\s/.test(l) && !l.startsWith("source/kind"))
 			.map((l) => l.split(/\s+/)[1]);
+		// With no adapters the index is empty, so the table can have no rows.
 		ctx.check(
 			"a fresh index with no adapters counts zero",
-			counts.length > 0 && counts.every((c) => c === "0"),
+			counts.every((c) => c === "0"),
+			`${counts.length} rows`,
 		);
 		return;
 	}

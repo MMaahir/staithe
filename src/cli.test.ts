@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -45,6 +45,36 @@ test("map infer without exactly one repo exits with code 2 before running claude
 		assert.equal(result.status, 2, `map infer ${args.join(" ")}`);
 		assert.match(result.stderr, /Usage: staithe map infer <repo>/);
 	}
+});
+
+test("map infer exits 1 before running claude when the --out folder is missing", (t) => {
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "staithe-cli-"));
+	t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+	fs.writeFileSync(path.join(repo, "README.md"), "");
+	execFileSync("git", ["init", "-q"], { cwd: repo });
+	execFileSync("git", ["add", "."], { cwd: repo });
+	// A stand-in claude that leaves a mark, so the test sees a call without paying for one.
+	const bin = path.join(repo, "bin");
+	const called = path.join(repo, "claude-called");
+	fs.mkdirSync(bin);
+	fs.writeFileSync(
+		path.join(bin, "claude"),
+		`#!/bin/sh\ntouch ${called}\nexit 1\n`,
+		{ mode: 0o755 },
+	);
+	const out = path.join(repo, "missing", "staithe.map.yaml");
+
+	const result = spawnSync(
+		process.execPath,
+		[cliPath, "map", "infer", repo, "--out", out],
+		{
+			encoding: "utf8",
+			env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+		},
+	);
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /folder for --out does not exist/);
+	assert.equal(fs.existsSync(called), false, "claude ran");
 });
 
 test("map check exits 1 and names the files the map leaves out", (t) => {
@@ -104,4 +134,45 @@ test("serve exits 1 when its port is taken, without lingering", async (t) => {
 	assert.equal(result.signal, null, "serve was still running after 5 s");
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /EADDRINUSE/);
+});
+
+test("serve exits at once on SIGTERM while a page holds /api/events open", async (t) => {
+	const home = fs.mkdtempSync(path.join(os.tmpdir(), "staithe-home-"));
+	t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+	const child = spawn(
+		process.execPath,
+		[
+			cliPath,
+			"serve",
+			"--port",
+			"0",
+			"--index",
+			path.join(home, "index.sqlite"),
+		],
+		{
+			env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null" },
+			stdio: ["ignore", "pipe", "inherit"],
+		},
+	);
+	t.after(() => child.kill("SIGKILL"));
+	const exited = new Promise<number | null>((resolve) =>
+		child.once("exit", resolve),
+	);
+	let stdout = "";
+	const url = await new Promise<string>((resolve) => {
+		child.stdout.on("data", (chunk) => {
+			stdout += chunk;
+			const found = stdout.match(/at (http:\/\/[^,\s]+)/)?.[1];
+			if (found !== undefined) resolve(found);
+		});
+	});
+	const events = await fetch(`${url}/api/events`);
+	const reader = events.body?.getReader();
+	await reader?.read();
+
+	const started = performance.now();
+	child.kill("SIGTERM");
+	assert.equal(await exited, 0);
+	const elapsed = performance.now() - started;
+	assert.ok(elapsed < 1000, `serve took ${Math.round(elapsed)} ms to exit`);
 });

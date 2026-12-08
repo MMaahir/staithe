@@ -260,3 +260,26 @@ test("finds the history of a repo whose path has characters Claude Code replaces
 	});
 	assert.ok(ofKind(events, "session").length > 0);
 });
+
+test("reads a transcript with more events than a call can take as arguments", async () => {
+	const { projectsDir, adapter } = setup();
+	const count = 300_000;
+	const line = (i: number) =>
+		JSON.stringify({
+			type: "user",
+			uuid: `big-${i}`,
+			timestamp: "2026-11-22T08:00:00.000Z",
+			message: { role: "user", content: `Prompt ${i}` },
+			sessionId: "session-big",
+			cwd: "/work/demo",
+		});
+	fs.writeFileSync(
+		path.join(projectsDir, "-work-demo", "session-big.jsonl"),
+		`${Array.from({ length: count }, (_, i) => line(i)).join("\n")}\n`,
+	);
+	const { events } = await adapter.read({ repo, cursor: null });
+	const prompts = ofKind(events, "prompt").filter(
+		(p) => p.session.nativeId === "session-big",
+	);
+	assert.equal(prompts.length, count);
+});

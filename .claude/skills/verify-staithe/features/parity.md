@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `parity-empty` prints zero counts for a fresh index when the commit has no adapters (PR 2).
+- `parity-empty` prints zero counts, or no rows, for a fresh index when the commit has no adapters (PR 2).
 - `parity-ingest` runs `--ingest <source>` for each `src/adapters/<source>.ts` present: `git` (PR 3), `claude` (PR 4), `github` (PR 7), `codex` (PR 6), `t3` (PR 5).
 - `parity-idempotent` writes nothing on a second ingest of the same sources.
 
@@ -22,7 +22,7 @@ Preconditions:
 - **First ingest.** Run `pnpm --silent parity <staitheRoot> --index <run>/state/parity.sqlite --ingest git ...` with one `--ingest` per adapter file present. Exit 0. One `ingested <source> in <ms> ms: {...}` line per source, in that order, and at least one source inserts events.
 - **Count table.** The output has a `source/kind  index  baseline` header and ends with `Index: <the temp file>`.
 - **Second ingest.** Run the same command again. Every source reports `inserted` 0 and `updated` 0.
-- **No adapters.** At PR 2, every count in the table is 0.
+- **No adapters.** At PR 2, every count in the table is 0. For staithe, which has no baseline, the table has no rows at all, and that passes.
 - **Proof.** `evidence/parity/parity-1.txt` and `parity-2.txt` hold both transcripts. `result.json` records per-source timings and event counts as metrics.
 
 ## Gotchas

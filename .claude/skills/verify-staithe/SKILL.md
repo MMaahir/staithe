@@ -50,7 +50,7 @@ $VS launch --app "$APP"
 Launch prints `RUN=<dir>`. Keep that path, because every later command takes `--run <dir>`. Launch does the following:
 
 - It creates `<run>/state/` and `<run>/evidence/` under the system temp dir, outside every repo.
-- It runs `pnpm install --frozen-lockfile` if `APP` has no `node_modules`, and `pnpm ui:build` if `APP` has `ui/`. The build writes `APP/ui/dist`, which git ignores.
+- It runs `pnpm install --frozen-lockfile` if `APP` has a `package.json` but no `node_modules`, and `pnpm ui:build` if `APP` has `ui/`. The build writes `APP/ui/dist`, which git ignores.
 - It copies [staithe.map.yaml](staithe.map.yaml) to `<run>/state/maps/staithe.yaml`. No journey writes `staithe.map.yaml` into a repo or runs `map infer`, which calls a paid model.
 - When `APP` has `src/server/routes.ts`, it starts `node src/cli.ts serve --port 0 --index <run>/state/index.sqlite --maps <run>/state/maps` in its own process group. Then it waits for `Serving N repos at <url>` in `<run>/evidence/server-main.log` and calls `/api/repos`.
 

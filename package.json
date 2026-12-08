@@ -5,7 +5,7 @@
 	"description": "See which pull requests and agent sessions changed which parts of your system.",
 	"type": "module",
 	"engines": {
-		"node": ">=24"
+		"node": ">=24.2"
 	},
 	"scripts": {
 		"staithe": "node src/cli.ts",

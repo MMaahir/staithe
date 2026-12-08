@@ -332,7 +332,7 @@ export function createAdapter({
 				const prev = seen[file];
 				if (prev?.size === size && prev.mtimeMs === mtimeMs) continue;
 				const result = readTranscript(repo, workspaces, transcript);
-				events.push(...result.events);
+				for (const event of result.events) events.push(event);
 				skipped += result.skipped;
 			}
 			return { events, cursor: JSON.stringify(next), skipped };

@@ -265,13 +265,16 @@ function copiedFromParent(messageId: string | null, forkId: string): boolean {
 	return uuid < forkId;
 }
 
-// Codex adds AGENTS.md, environment, and instruction blocks as user messages.
+// Codex adds AGENTS.md, environment, instruction, skill and app blocks as
+// user messages, each one whole message wrapped in one tag. Codex names
+// these tags in snake_case (environment_context, turn_aborted,
+// external_codex_apps_open_page), except <skill>. A user's own one-word tag,
+// such as <button>Save</button>, stays a prompt.
+const injectedTag = /^<([a-z]+(?:_[a-z]+)+|skill)>[\s\S]*<\/\1>$/;
+
 function isInjected(text: string): boolean {
 	const t = text.trim();
-	return (
-		t.startsWith("# AGENTS.md") ||
-		/^<([a-z_]+)[^>]*>[\s\S]*<\/\1[^>]*>$/i.test(t)
-	);
+	return t.startsWith("# AGENTS.md") || injectedTag.test(t);
 }
 
 async function stampOf(file: string): Promise<Stamp | undefined> {
@@ -415,7 +418,7 @@ export function createAdapter({
 					continue;
 				}
 				const result = readSession(text, repo, workspaces, targetOf, titles);
-				events.push(...result.events);
+				for (const event of result.events) events.push(event);
 				skipped += result.skipped;
 			}
 			return { events, cursor: JSON.stringify({ files: next }), skipped };

@@ -16,11 +16,11 @@ The input is a set of events with distinct keys (repo, kind, and `keyOf`) plus a
 2. **Merged sessions converge.** `store.mergedSessions` returns the same groups, canonical ref, members, start, title, branch, and linked PRs both ways. Harm if broken: the same conversation appears under a different session, title, or PR list depending on which harness ingest read first.
 3. **Unique edits converge.** `store.uniqueEdits` returns the same edits, in the same order, filed under the same merged session, with the same diff, borrowed diffs included. Harm if broken: a change set shows a different session or a different diff for the same tool call after a re-ingest.
 
-A fourth test, marked `todo`, holds the finding below. It fails without failing the run.
+A fourth test pins one case the generator cannot draw, because its ids are ASCII: two t3 sessions whose ids are canonically equivalent in Unicode (`"s\u00e9"` and `"se\u0301"`) tie in one merged group, and the canonical session must not follow write order. Properties 2 and 3 caught this against `byRank`'s old `localeCompare` tie-break, and PR #23 fixed it by comparing code units.
 
 ## Coverage and sync commit
 
-Last confirmed against **c405020** (`build(git): track project skills under .claude/skills`). The covered code last changed in 5557be3.
+Last confirmed against **1eab667** (`fix(index): break session rank ties by code units, not locale`). The covered code last changed in 1eab667.
 
 | File                                                  | What the check covers                                                                                                                                                                                         |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,7 +32,7 @@ Last confirmed against **c405020** (`build(git): track project skills under .cla
 To see whether a change touches the verified code:
 
 ```sh
-git diff --stat c405020 -- src/index/store.ts src/index/aliases.ts src/index/migrations.ts src/index/transaction.ts src/domain/events.ts
+git diff --stat 1eab667 -- src/index/store.ts src/index/aliases.ts src/index/migrations.ts src/index/transaction.ts src/domain/events.ts
 ```
 
 This compares the working tree, so uncommitted edits count. Any output means the check needs another look. Run it, and if the change was intended, follow "Updating the check" before you move the sync commit. Move the sync commit forward only after you confirm that the generator and the properties still describe the code at the new commit.
@@ -86,11 +86,11 @@ Run this from a checkout that has the test and has run `pnpm install`. The test 
 | Code at                                 | Applies                                                                                     | How to tell                                          |
 | --------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | before 995ac0c                          | nothing, there is no `src/index/store.ts`                                                   | the file is missing                                  |
-| from 995ac0c (PR 2 index) up to 866bded | property 1 only. 2, 3, and the todo skip with "session merging arrives in PR 5"             | `grep -c mergedSessions src/index/store.ts` prints 0 |
+| from 995ac0c (PR 2 index) up to 866bded | property 1 only. 2, 3, and the fourth test skip with "session merging arrives in PR 5"      | `grep -c mergedSessions src/index/store.ts` prints 0 |
 | from 866bded (PR 5 t3) up to 5557be3    | properties 1, 2, 3. `dedupeEdits` does not borrow diffs yet, so 3 has no borrowing to check | `grep -c "diffs.get" src/index/aliases.ts` prints 0  |
 | from 5557be3 (t3 diff fix) on           | properties 1, 2, 3, with borrowed diffs                                                     | `grep -c "diffs.get" src/index/aliases.ts` prints 1  |
 
-Confirmed at 995ac0c, 5cda475, 7dc3dd5, 866bded, c0641e3, 5557be3, and c405020: every applicable property passes, and the todo fails from 866bded on.
+Confirmed at 995ac0c, 5cda475, 7dc3dd5, 866bded, c0641e3, 5557be3, and c405020: every applicable property passes. The fourth test fails from 866bded up to 1eab667, which is the bug PR #23 fixed, so expect that one failure at those heads.
 
 ## Updating the check
 
@@ -102,21 +102,12 @@ When a change to the covered code is intended:
 
 Then show that the check can still fail. Apply one of these scratch changes, run the test, and see the named properties fail. Then undo the scratch change and run the test again to see it pass:
 
-| Scratch change                                                                                       | Fails                                                                                                                   |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `selectEvents` in store.ts: `ORDER BY at` instead of `ORDER BY at, source, native_id`                | 1, 2, 3                                                                                                                 |
-| `selectEvents`: `ORDER BY at, native_id`                                                             | 1, 2, 3. The shrunk case for 3 is a t3 edit with no diff that borrows claude's or codex's diff depending on write order |
-| `write`: refresh aliases only when `event.kind === "edit"`                                           | 2, 3                                                                                                                    |
-| `byRank` in aliases.ts: last tie-break `0` instead of `a.ref.nativeId.localeCompare(b.ref.nativeId)` | 2, 3                                                                                                                    |
-
-## Finding against the current code
-
-`byRank` breaks ties with `localeCompare`, and `localeCompare` returns 0 for distinct strings that are canonically equivalent in Unicode, such as `"s\u00e9"` and `"se\u0301"`, or that differ by an ignorable code point, such as `"a"` and `"a\u0000"`. Counterexample, all edits in `/work/app` at 09:00:00 with no diff and no session events:
-
-1. `store.write([t3:toolu_1 in t3:"s\u00e9", t3:toolu_3 in t3:"se\u0301", codex:toolu_1 in codex:s3, codex:toolu_3 in codex:s3, claude:toolu_1 in claude:c1])` files both unique edits under `t3:"se\u0301"`.
-2. The same five edits with `codex:toolu_1` written last file both under `t3:"s\u00e9"`.
-
-The two t3 sessions join one group through codex:s3. They tie on source and start, `byRank` calls their ids equal, and `refresh` keeps the one that `selectShared` returns first. That query has no ORDER BY, so the winner follows write order. The adapters' session ids are ASCII UUIDs, so today's sources probably never produce this (inferred, not measured). The generator draws ASCII ids, so the three properties pass. The `todo` test reproduces it. When a fix lands, the todo test passes. Remove its `todo` option then.
+| Scratch change                                                                                      | Fails                                                                                                                   |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `selectEvents` in store.ts: `ORDER BY at` instead of `ORDER BY at, source, native_id`               | 1, 2, 3                                                                                                                 |
+| `selectEvents`: `ORDER BY at, native_id`                                                            | 1, 2, 3. The shrunk case for 3 is a t3 edit with no diff that borrows claude's or codex's diff depending on write order |
+| `write`: refresh aliases only when `event.kind === "edit"`                                          | 2, 3                                                                                                                    |
+| `byRank` in aliases.ts: last tie-break `0` instead of `byCodeUnits(a.ref.nativeId, b.ref.nativeId)` | 2, 3, and the fourth test                                                                                               |
 
 ## What the check does not cover
 
