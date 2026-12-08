@@ -122,6 +122,9 @@ const commands: Command[] = [
 					process.once("SIGTERM", resolve);
 				});
 				process.stdout.write(`Stopping on ${signal}.\n`);
+				// An open /api/events stream keeps its connection busy, and
+				// server.close() waits for busy connections, so end the streams first.
+				events.close();
 				server.close();
 				return 0;
 			} finally {
