@@ -1,6 +1,10 @@
+import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream";
+import { promisify } from "node:util";
+import zlib from "node:zlib";
 import { z } from "zod";
 import {
 	type EditTarget,
@@ -80,6 +84,8 @@ type CodexRecord =
 			at: Iso;
 			cwd: string;
 			branch: string | null;
+			forkedFrom: string | null;
+			continued: boolean;
 	  }
 	| { kind: "user"; id: string | null; at: Iso; texts: string[] }
 	| { kind: "change"; id: string; at: Iso; files: FileEdit[] };
@@ -92,6 +98,8 @@ const recordSchemas: Record<string, z.ZodType<CodexRecord>> = {
 				timestamp: Iso,
 				cwd: z.string().refine(path.isAbsolute),
 				git: z.object({ branch: z.string().optional() }).nullish(),
+				forked_from_id: z.string().min(1).optional(),
+				history_base: z.unknown().optional(),
 			}),
 		})
 		.transform(({ payload: p }) => ({
@@ -100,6 +108,8 @@ const recordSchemas: Record<string, z.ZodType<CodexRecord>> = {
 			at: p.timestamp,
 			cwd: path.resolve(p.cwd),
 			branch: p.git?.branch ?? null,
+			forkedFrom: p.forked_from_id ?? null,
+			continued: p.history_base !== undefined,
 		})),
 	"response_item/message/user": z
 		.object({
@@ -183,16 +193,20 @@ function readSession(
 		return { events: [], skipped: 0 };
 
 	const session: NativeRef = { source: "codex", nativeId: meta.id };
-	const events: SourceEvent[] = [
-		{
-			kind: "session",
-			repo,
-			at: meta.at,
-			ref: session,
-			title: titles.get(meta.id) ?? null,
-			branch: meta.branch,
-		},
-	];
+	// A long session continues in a second file with the same id. Only the
+	// first file emits the session, so its start time stays the real one.
+	const events: SourceEvent[] = meta.continued
+		? []
+		: [
+				{
+					kind: "session",
+					repo,
+					at: meta.at,
+					ref: session,
+					title: titles.get(meta.id) ?? null,
+					branch: meta.branch,
+				},
+			];
 	let prompt: NativeRef | null = null;
 	let skipped = 0;
 	for (const [i, line] of lines.entries()) {
@@ -202,6 +216,8 @@ function readSession(
 		else if (record?.kind === "user") {
 			const text = record.texts.filter((t) => !isInjected(t)).join("\n");
 			if (text === "") continue;
+			if (meta.forkedFrom !== null && copiedFromParent(record.id, meta.id))
+				continue;
 			prompt = {
 				source: "codex",
 				nativeId: record.id ?? `${meta.id}:${i + 1}`,
@@ -237,6 +253,18 @@ function readSession(
 	return { events, skipped };
 }
 
+// A fork's file starts with a copy of its parent's messages, under the
+// parent's ids. Codex ids are UUIDv7s, which sort by creation time, so a
+// copied message's id sorts before the fork's own id.
+const UUID_V7 =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function copiedFromParent(messageId: string | null, forkId: string): boolean {
+	const uuid = messageId?.replace(/^msg_/, "");
+	if (uuid === undefined || !UUID_V7.test(uuid) || !UUID_V7.test(forkId))
+		return false;
+	return uuid < forkId;
+}
+
 // Codex adds AGENTS.md, environment, and instruction blocks as user messages.
 function isInjected(text: string): boolean {
 	const t = text.trim();
@@ -260,12 +288,53 @@ async function listSessionFiles(dir: string): Promise<string[]> {
 	try {
 		const entries = await fs.readdir(dir, { recursive: true });
 		return entries
-			.filter((e) => e.endsWith(".jsonl"))
+			.filter((e) => e.endsWith(".jsonl") || e.endsWith(".jsonl.zst"))
 			.map((e) => path.join(dir, e))
 			.sort();
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
 		throw error;
+	}
+}
+
+const zstdDecompress = promisify(zlib.zstdDecompress);
+
+// Codex compresses older session files with zstd. A file that fails to
+// decompress reads as null and counts as one skipped record.
+async function readSessionText(file: string): Promise<string | null> {
+	const bytes = await fs.readFile(file);
+	if (!file.endsWith(".zst")) return bytes.toString("utf8");
+	try {
+		return (await zstdDecompress(bytes)).toString("utf8");
+	} catch {
+		return null;
+	}
+}
+
+// The first line is the session's metadata, including its working directory.
+// Reading only that line lets a repo skip other repos' sessions without
+// decompressing them. Null when the line can't be read.
+async function readFirstLine(file: string): Promise<string | null> {
+	const source = createReadStream(file);
+	// pipeline, not pipe: pipe drops the file's open error, which then
+	// throws as an unhandled stream error and stops the process.
+	const stream = file.endsWith(".zst")
+		? pipeline(source, zlib.createZstdDecompress(), () => {})
+		: source;
+	stream.setEncoding("utf8");
+	let head = "";
+	try {
+		for await (const chunk of stream) {
+			head += chunk;
+			const end = head.indexOf("\n");
+			if (end !== -1) return head.slice(0, end);
+		}
+		return head;
+	} catch {
+		return null;
+	} finally {
+		source.destroy();
+		stream.destroy();
 	}
 }
 
@@ -332,13 +401,20 @@ export function createAdapter({
 				if (stamp === undefined) continue;
 				next[file] = stamp;
 				if (!titlesChanged && sameStamp(previous[file], stamp)) continue;
-				const result = readSession(
-					await fs.readFile(file, "utf8"),
-					repo,
-					workspaces,
-					targetOf,
-					titles,
-				);
+				const head = await readFirstLine(file);
+				const meta = head === null ? null : parseRecord(head);
+				if (
+					typeof meta === "object" &&
+					meta?.kind === "meta" &&
+					workspaces.relativePath(meta.cwd) === null
+				)
+					continue;
+				const text = await readSessionText(file);
+				if (text === null) {
+					skipped++;
+					continue;
+				}
+				const result = readSession(text, repo, workspaces, targetOf, titles);
 				events.push(...result.events);
 				skipped += result.skipped;
 			}

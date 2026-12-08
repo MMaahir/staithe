@@ -20,6 +20,7 @@ const fixtures = fileURLToPath(
 const CURRENT = "0190c0de-0000-7000-8000-000000000001";
 const OLD = "0190c0de-0000-7000-8000-000000000002";
 const SUB = "0190c0de-0000-7000-8000-000000000003";
+const ZIPPED = "0190c0de-0000-7000-8000-000000000005";
 
 function copyFixtures(): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "staithe-codex-"));
@@ -53,6 +54,12 @@ test("reads live and archived sessions whose cwd is the repo or inside it", asyn
 				branch: "firewall",
 			},
 			{ id: SUB, at: "2026-12-01T08:00:00.000Z", title: null, branch: null },
+			{
+				id: ZIPPED,
+				at: "2025-07-01T09:00:00.000Z",
+				title: null,
+				branch: "docs",
+			},
 			{ id: OLD, at: "2025-08-14T09:00:00.000Z", title: null, branch: "main" },
 		],
 	);
@@ -70,6 +77,7 @@ test("emits each real user prompt once and skips injected context", async () => 
 			[CURRENT, "msg_c1", "Block traffic to the LAN from the agent container."],
 			[CURRENT, "msg_c2", "Also drop the old iptables role."],
 			[SUB, "msg_s1", "Add a health check route."],
+			[ZIPPED, "msg_z1", "Document the release script."],
 			[OLD, `${OLD}:4`, "Rename the deploy script."],
 		],
 	);
@@ -129,6 +137,12 @@ test("emits one edit per path of each completed file change", async () => {
 				"2026-12-01T08:02:01.000Z",
 			],
 			[
+				"exec-z1:/work/demo/README.md",
+				{ kind: "repo", path: "README.md" },
+				"msg_z1",
+				"2025-07-01T09:01:10.000Z",
+			],
+			[
 				"exec-o1:/work/demo/scripts/release.sh",
 				{ kind: "repo", path: "scripts/release.sh" },
 				`${OLD}:4`,
@@ -182,8 +196,47 @@ test("a file change that failed or is still running emits no edit", async () => 
 test("every event matches the schema and malformed lines are counted", async () => {
 	const { events, skipped } = await readAll();
 	for (const event of events) assert.deepEqual(SourceEvent.parse(event), event);
-	// The truncated line in the current session. The compressed archive is never read.
+	// The truncated line in the current session.
 	assert.equal(skipped, 1);
+});
+
+test("reads prompts and edits from a zstd-compressed session", async () => {
+	const { events } = await readAll();
+	const zipped = [
+		...ofKind(events, "prompt"),
+		...ofKind(events, "edit"),
+	].filter((e) => e.session.nativeId === ZIPPED);
+	assert.deepEqual(
+		zipped.map((e) => [e.kind, e.ref.nativeId]),
+		[
+			["prompt", "msg_z1"],
+			["edit", "exec-z1:/work/demo/README.md"],
+		],
+	);
+});
+
+test("a compressed session that fails to decompress counts as one skipped record", async () => {
+	const dir = copyFixtures();
+	fs.writeFileSync(
+		path.join(
+			dir,
+			`archived_sessions/rollout-2025-06-01T09-00-00-${ZIPPED.replace(/5$/, "6")}.jsonl.zst`,
+		),
+		"not a zstd frame\n",
+	);
+	const { skipped } = await readAll(dir);
+	assert.equal(skipped, 2);
+});
+
+test("a compressed session that cannot be opened fails the read instead of the process", async () => {
+	const dir = copyFixtures();
+	const file = path.join(
+		dir,
+		`archived_sessions/rollout-2025-06-01T09-00-00-${ZIPPED.replace(/5$/, "6")}.jsonl.zst`,
+	);
+	fs.writeFileSync(file, "");
+	fs.chmodSync(file, 0o000);
+	await assert.rejects(readAll(dir), { code: "EACCES" });
 });
 
 test("a second read with the cursor skips unchanged files", async () => {
@@ -248,6 +301,7 @@ test("a renamed thread rereads every session to update its title", async () => {
 		[
 			[CURRENT, "Block LAN traffic"],
 			[SUB, "Health check"],
+			[ZIPPED, null],
 			[OLD, null],
 		],
 	);
@@ -286,4 +340,82 @@ test("a missing Codex folder reads as empty", async () => {
 	const result = await readAll(path.join(dir, ".codex"));
 	assert.deepEqual(result.events, []);
 	assert.equal(result.skipped, 0);
+});
+
+const line = (timestamp: string, type: string, payload: object) =>
+	`${JSON.stringify({ timestamp, type, payload })}\n`;
+const userMessage = (timestamp: string, id: string, text: string) =>
+	line(timestamp, "response_item", {
+		type: "message",
+		id,
+		role: "user",
+		content: [{ type: "input_text", text }],
+	});
+
+test("a forked session skips the prompts it copied from its parent", async () => {
+	const dir = copyFixtures();
+	const fork = "0190c0de-0001-7000-8000-000000000007";
+	fs.writeFileSync(
+		path.join(
+			dir,
+			`sessions/2026/12/01/rollout-2026-12-01T10-00-00-${fork}.jsonl`,
+		),
+		line("2026-12-01T10:00:00.000Z", "session_meta", {
+			id: fork,
+			forked_from_id: CURRENT,
+			timestamp: "2026-12-01T10:00:00.000Z",
+			cwd: "/work/demo",
+		}) +
+			userMessage(
+				"2026-12-01T10:00:00.001Z",
+				"msg_0190c0de-0000-7000-8000-0000000000a1",
+				"Block traffic to the LAN from the agent container.",
+			) +
+			userMessage(
+				"2026-12-01T10:00:05.000Z",
+				"msg_0190c0de-0001-7000-8000-0000000000a2",
+				"Write the firewall test.",
+			),
+	);
+	const { events } = await readAll(dir);
+	assert.deepEqual(
+		ofKind(events, "prompt")
+			.filter((p) => p.session.nativeId === fork)
+			.map((p) => p.text),
+		["Write the firewall test."],
+	);
+});
+
+test("a session continued in a second file keeps one session event and its start time", async () => {
+	const dir = copyFixtures();
+	fs.writeFileSync(
+		path.join(
+			dir,
+			`sessions/2026/12/01/rollout-2026-12-01T09-30-00-${SUB}_0190c0de-0002-7000-8000-000000000008.jsonl`,
+		),
+		line("2026-12-01T09:30:00.000Z", "session_meta", {
+			id: SUB,
+			timestamp: "2026-12-01T09:30:00.000Z",
+			cwd: "/work/demo",
+			history_base: { thread_id: SUB, end_ordinal_exclusive: 12 },
+		}) +
+			userMessage(
+				"2026-12-01T09:31:00.000Z",
+				"msg_s3",
+				"Wire the route into the server.",
+			),
+	);
+	const { events } = await readAll(dir);
+	assert.deepEqual(
+		ofKind(events, "session")
+			.filter((s) => s.ref.nativeId === SUB)
+			.map((s) => s.at),
+		["2026-12-01T08:00:00.000Z"],
+	);
+	assert.deepEqual(
+		ofKind(events, "prompt")
+			.filter((p) => p.session.nativeId === SUB)
+			.map((p) => p.ref.nativeId),
+		["msg_s1", "msg_s3"],
+	);
 });
