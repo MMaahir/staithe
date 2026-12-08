@@ -266,12 +266,13 @@ function copiedFromParent(messageId: string | null, forkId: string): boolean {
 }
 
 // Codex adds AGENTS.md, environment, and instruction blocks as user messages.
+// The tags Codex wraps the context it adds to a user message in.
+const injectedTag =
+	/^<(environment_context|user_instructions|turn_aborted)>[\s\S]*<\/\1>$/;
+
 function isInjected(text: string): boolean {
 	const t = text.trim();
-	return (
-		t.startsWith("# AGENTS.md") ||
-		/^<([a-z_]+)[^>]*>[\s\S]*<\/\1[^>]*>$/i.test(t)
-	);
+	return t.startsWith("# AGENTS.md") || injectedTag.test(t);
 }
 
 async function stampOf(file: string): Promise<Stamp | undefined> {

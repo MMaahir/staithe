@@ -420,10 +420,11 @@ test("a session continued in a second file keeps one session event and its start
 	);
 });
 
-test("reads a session with more events than a call can take as arguments", async () => {
+// Writes a session in the repo whose user messages are `texts`, and returns
+// its prompts.
+async function promptsOf(texts: string[]): Promise<string[]> {
 	const dir = copyFixtures();
 	const id = "0190c0de-0000-7000-8000-000000000009";
-	const count = 300_000;
 	const record = (type: string, payload: object) =>
 		JSON.stringify({ timestamp: "2026-12-05T09:00:00.000Z", type, payload });
 	const lines = [
@@ -432,11 +433,11 @@ test("reads a session with more events than a call can take as arguments", async
 			timestamp: "2026-12-05T09:00:00.000Z",
 			cwd: repo,
 		}),
-		...Array.from({ length: count }, (_, i) =>
+		...texts.map((text) =>
 			record("response_item", {
 				type: "message",
 				role: "user",
-				content: [{ type: "input_text", text: `Prompt ${i}` }],
+				content: [{ type: "input_text", text }],
 			}),
 		),
 	];
@@ -447,8 +448,27 @@ test("reads a session with more events than a call can take as arguments", async
 		`${lines.join("\n")}\n`,
 	);
 	const { events } = await readAll(dir);
-	const prompts = ofKind(events, "prompt").filter(
-		(p) => p.session.nativeId === id,
+	return ofKind(events, "prompt")
+		.filter((p) => p.session.nativeId === id)
+		.map((p) => p.text);
+}
+
+test("reads a session with more events than a call can take as arguments", async () => {
+	const count = 300_000;
+	const prompts = await promptsOf(
+		Array.from({ length: count }, (_, i) => `Prompt ${i}`),
 	);
 	assert.equal(prompts.length, count);
+});
+
+test("keeps a prompt that is a single tag pair Codex does not inject", async () => {
+	assert.deepEqual(
+		await promptsOf([
+			"<environment_context>\n  <cwd>/work/demo</cwd>\n</environment_context>",
+			"<user_instructions>Keep changes small.</user_instructions>",
+			"<turn_aborted>\nThe user interrupted the turn.\n</turn_aborted>",
+			"<button>Save</button>",
+		]),
+		["<button>Save</button>"],
+	);
 });
