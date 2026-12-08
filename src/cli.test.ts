@@ -162,8 +162,8 @@ test("serve exits at once on SIGTERM while a page holds /api/events open", async
 	const url = await new Promise<string>((resolve) => {
 		child.stdout.on("data", (chunk) => {
 			stdout += chunk;
-			const match = stdout.match(/at (http:\/\/[^,\s]+)/);
-			if (match) resolve(match[1]);
+			const found = stdout.match(/at (http:\/\/[^,\s]+)/)?.[1];
+			if (found !== undefined) resolve(found);
 		});
 	});
 	const events = await fetch(`${url}/api/events`);
