@@ -86,7 +86,7 @@ Run this from a checkout that has the test and has run `pnpm install`. The test 
 | Code at                                 | Applies                                                                                     | How to tell                                          |
 | --------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | before 995ac0c                          | nothing, there is no `src/index/store.ts`                                                   | the file is missing                                  |
-| from 995ac0c (PR 2 index) up to 866bded | property 1 only. 2, 3, and the fourth test skip with "session merging arrives in PR 5"             | `grep -c mergedSessions src/index/store.ts` prints 0 |
+| from 995ac0c (PR 2 index) up to 866bded | property 1 only. 2, 3, and the fourth test skip with "session merging arrives in PR 5"      | `grep -c mergedSessions src/index/store.ts` prints 0 |
 | from 866bded (PR 5 t3) up to 5557be3    | properties 1, 2, 3. `dedupeEdits` does not borrow diffs yet, so 3 has no borrowing to check | `grep -c "diffs.get" src/index/aliases.ts` prints 0  |
 | from 5557be3 (t3 diff fix) on           | properties 1, 2, 3, with borrowed diffs                                                     | `grep -c "diffs.get" src/index/aliases.ts` prints 1  |
 
@@ -102,11 +102,11 @@ When a change to the covered code is intended:
 
 Then show that the check can still fail. Apply one of these scratch changes, run the test, and see the named properties fail. Then undo the scratch change and run the test again to see it pass:
 
-| Scratch change                                                                                       | Fails                                                                                                                   |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `selectEvents` in store.ts: `ORDER BY at` instead of `ORDER BY at, source, native_id`                | 1, 2, 3                                                                                                                 |
-| `selectEvents`: `ORDER BY at, native_id`                                                             | 1, 2, 3. The shrunk case for 3 is a t3 edit with no diff that borrows claude's or codex's diff depending on write order |
-| `write`: refresh aliases only when `event.kind === "edit"`                                           | 2, 3                                                                                                                    |
+| Scratch change                                                                                      | Fails                                                                                                                   |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `selectEvents` in store.ts: `ORDER BY at` instead of `ORDER BY at, source, native_id`               | 1, 2, 3                                                                                                                 |
+| `selectEvents`: `ORDER BY at, native_id`                                                            | 1, 2, 3. The shrunk case for 3 is a t3 edit with no diff that borrows claude's or codex's diff depending on write order |
+| `write`: refresh aliases only when `event.kind === "edit"`                                          | 2, 3                                                                                                                    |
 | `byRank` in aliases.ts: last tie-break `0` instead of `byCodeUnits(a.ref.nativeId, b.ref.nativeId)` | 2, 3, and the fourth test                                                                                               |
 
 ## What the check does not cover
