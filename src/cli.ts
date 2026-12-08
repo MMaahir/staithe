@@ -146,6 +146,15 @@ const commands: Command[] = [
 			});
 			const repo = onlyRepo(positionals);
 			const out = path.resolve(values.out ?? path.join(repo, MAP_FILE));
+			// Check before the paid claude run, not after it.
+			if (
+				!fs
+					.statSync(path.dirname(out), { throwIfNoEntry: false })
+					?.isDirectory()
+			)
+				throw new Error(
+					`The folder for --out does not exist: ${path.dirname(out)}`,
+				);
 			const previous =
 				values.previous ?? (fs.existsSync(out) ? out : undefined);
 			const inference = await inferMap({

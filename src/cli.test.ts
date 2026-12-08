@@ -47,6 +47,36 @@ test("map infer without exactly one repo exits with code 2 before running claude
 	}
 });
 
+test("map infer exits 1 before running claude when the --out folder is missing", (t) => {
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "staithe-cli-"));
+	t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+	fs.writeFileSync(path.join(repo, "README.md"), "");
+	execFileSync("git", ["init", "-q"], { cwd: repo });
+	execFileSync("git", ["add", "."], { cwd: repo });
+	// A stand-in claude that leaves a mark, so the test sees a call without paying for one.
+	const bin = path.join(repo, "bin");
+	const called = path.join(repo, "claude-called");
+	fs.mkdirSync(bin);
+	fs.writeFileSync(
+		path.join(bin, "claude"),
+		`#!/bin/sh\ntouch ${called}\nexit 1\n`,
+		{ mode: 0o755 },
+	);
+	const out = path.join(repo, "missing", "staithe.map.yaml");
+
+	const result = spawnSync(
+		process.execPath,
+		[cliPath, "map", "infer", repo, "--out", out],
+		{
+			encoding: "utf8",
+			env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+		},
+	);
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /folder for --out does not exist/);
+	assert.equal(fs.existsSync(called), false, "claude ran");
+});
+
 test("map check exits 1 and names the files the map leaves out", (t) => {
 	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "staithe-cli-"));
 	t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
