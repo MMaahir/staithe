@@ -144,7 +144,12 @@ export async function launch({ app, run }) {
 	const head = git(app, ["rev-parse", "HEAD"]);
 	const { state, evidence } = runPaths(run);
 	const timings = {};
-	if (!fs.existsSync(path.join(app, "node_modules", ".modules.yaml")))
+	// Before the scaffold there is no package.json, and pnpm install would
+	// write a default one into the checkout.
+	if (
+		hasPath(app, "package.json") &&
+		!fs.existsSync(path.join(app, "node_modules", ".modules.yaml"))
+	)
 		timings.installMs = step(
 			"pnpm install",
 			"pnpm",
