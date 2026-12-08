@@ -188,18 +188,25 @@ test("a line written during the startup read is read when startup ends", async (
 			async read(input) {
 				const result = await adapter.read(input);
 				// The agent appends after the startup read took the transcript.
-				if (startup)
+				if (startup) {
+					startup = false;
 					fs.appendFileSync(
 						transcriptIn(projectsDir),
 						`${editLine("toolu_startup")}\n`,
 					);
-				startup = false;
+					// Holds the startup read open well past the write, so a watcher
+					// that starts after this read cannot be handed the write late.
+					await sleep(debounceMs * 10);
+				}
 				return result;
 			},
 		}),
 	);
-	await until(() => hasEdit(store, "toolu_startup"));
-	await watcher.close();
+	try {
+		await until(() => hasEdit(store, "toolu_startup"));
+	} finally {
+		await watcher.close();
+	}
 	assert.deepEqual(messages, [{ type: "repo", id: "demo" }]);
 });
 
