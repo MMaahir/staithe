@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { test } from "node:test";
 import { openStore } from "../index/store.ts";
+import { createEventHub } from "./events.ts";
 import { startServer } from "./server.ts";
 
 // Sends a raw request line, since fetch and curl normalize the path first.
@@ -24,7 +25,11 @@ function rawGet(url: string, path: string): Promise<string> {
 
 test("a request whose URL cannot be parsed gets a 400 and the server keeps serving", async () => {
 	using store = openStore({ file: ":memory:" });
-	const { url, server } = await startServer({ store, repos: [] }, 0);
+	const { url, server } = await startServer(
+		{ store, repos: [] },
+		createEventHub(),
+		0,
+	);
 	try {
 		const reply = await rawGet(url, "//a:99999/");
 		assert.match(reply, /^HTTP\/1\.1 400 /);

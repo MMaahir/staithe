@@ -1,10 +1,11 @@
 ----------------------------- MODULE LiveRefresh -----------------------------
 (***************************************************************************)
-(* Live refresh in Staithe: `staithe serve` ingests, then src/watch.ts     *)
-(* watchSources reads each burst of writes into the index and tells open   *)
-(* pages over /api/events. One step here is one stretch of code that runs  *)
-(* without an await, or one instant at which a read sees a file. Agents    *)
-(* are other processes, so their writes can land between any two steps.    *)
+(* Live refresh in Staithe: src/watch.ts watchSources registers watchers,  *)
+(* reads every repo once for `staithe serve`, then reads each burst of     *)
+(* writes into the index and tells open pages over /api/events. One step   *)
+(* here is one stretch of code that runs without an await, or one instant  *)
+(* at which a read sees a file. Agents are other processes, so their       *)
+(* writes can land between any two steps.                                  *)
 (*                                                                         *)
 (* Each counter counts writes. A source and its copy in the index match    *)
 (* when the index holds every write the source has had.                    *)
@@ -16,7 +17,7 @@ CONSTANTS
     New,              \* repos an agent first works in after that
     MaxWrites,        \* agent writes in one behavior, GitInit's line aside
     MaxFailures,      \* adapter reads that throw (0: every read succeeds)
-    StartAtServe,     \* TRUE: start before the startup ingest in `serve`
+    StartAtServe,     \* TRUE: start at the startup read that `serve` waits for
     NewRepoNeedsInit  \* TRUE: a New folder becomes a git repo after its first line
 
 Repos == Known \cup New
@@ -46,6 +47,8 @@ VARIABLES
     pending,     \* fs events written but not yet delivered to a watch callback
     changes,     \* `changes`
     timer,       \* `timer !== null`
+    retry,       \* `retry`: Changes waiting for retryTimer, which is armed
+                 \* while it is not empty
     phase,       \* the startup step, "idle", or the stage of read()
     batch,       \* the Changes that read(batch) works on
     claudeRoots, \* the claudeRoots cache entry for each repo's project folder
@@ -54,17 +57,24 @@ VARIABLES
     seen,        \* what the adapter that is running for each repo read
     stamp,       \* the stat the claude adapter took for each repo
     changed,     \* repos that read() will send a `repo` message for
-    failures     \* adapter reads that threw
+    failures,    \* adapter reads that threw
+    failed       \* what the running read will return to read again
 
 world   == <<file, commits, refs, t3db, isRepo, writes>>
 store   == <<idx, cursor>>
 server  == <<known, ctxRefs, stale>>
-watcher == <<watching, gitWatched, pending, changes, timer>>
-reader  == <<phase, batch, claudeRoots, found, todo, seen, stamp, changed, failures>>
+watcher == <<watching, gitWatched, pending, changes, timer, retry>>
+reader  == <<phase, batch, claudeRoots, found, todo, seen, stamp, changed, failures, failed>>
 vars    == <<world, store, server, watcher, reader>>
 
-\* `running !== null` in watch.ts flush.
-Running == phase \in {"route", "load", "ingest"}
+\* `running !== null` in watch.ts flush. The startup read counts as one.
+Running == phase \in {"startIngest", "route", "load", "ingest"}
+
+\* watchSources registers its watchers before the startup read.
+WatchedAtStart == TRUE
+
+\* rootOf in watch.ts keeps no entry for a folder outside any repo.
+NotARepo == "unset"
 Ingesting == phase \in {"startIngest", "ingest"}
 
 \* ingest() runs the adapters of defaultAdapters() in order (git, github, t3,
@@ -91,6 +101,7 @@ Init ==
     /\ pending = {}
     /\ changes = NoChanges
     /\ timer = FALSE
+    /\ retry = NoChanges
     /\ batch = NoChanges
     /\ claudeRoots = [r \in Repos |-> "unset"]
     /\ found = {}
@@ -98,11 +109,13 @@ Init ==
     /\ stamp = [r \in Repos |-> 0]
     /\ changed = {}
     /\ failures = 0
+    /\ failed = NoChanges
     /\ IF StartAtServe
-         THEN \* cli.ts serve: ingestAndReport runs every adapter for every repo.
+         THEN \* watchSources registers its watchers, then runs every adapter
+              \* for every root as the running read.
               /\ phase = "startIngest"
-              /\ watching = FALSE
-              /\ gitWatched = {}
+              /\ watching = WatchedAtStart
+              /\ gitWatched = IF WatchedAtStart THEN Known ELSE {}
               /\ todo = [r \in Repos |->
                            IF r \in Known THEN Steps(Sources, FALSE) ELSE <<>>]
          ELSE \* watchSources has registered its watchers over an index in step.
@@ -124,7 +137,7 @@ AppendLine(r) ==
     /\ pending' = IF watching THEN pending \cup {[w |-> "claude", r |-> r]}
                               ELSE pending
     /\ UNCHANGED <<commits, refs, t3db, isRepo, store, server,
-                   watching, gitWatched, changes, timer, reader>>
+                   watching, gitWatched, changes, timer, retry, reader>>
 
 Commit(r) ==
     /\ CanWrite /\ isRepo[r]
@@ -134,7 +147,7 @@ Commit(r) ==
     /\ pending' = IF r \in gitWatched THEN pending \cup {[w |-> "git", r |-> r]}
                                       ELSE pending
     /\ UNCHANGED <<file, t3db, isRepo, store, server,
-                   watching, gitWatched, changes, timer, reader>>
+                   watching, gitWatched, changes, timer, retry, reader>>
 
 \* A ref moves to a commit the index already has: a new branch, a reset, a
 \* checkout.
@@ -145,7 +158,7 @@ MoveRef(r) ==
     /\ pending' = IF r \in gitWatched THEN pending \cup {[w |-> "git", r |-> r]}
                                       ELSE pending
     /\ UNCHANGED <<file, commits, t3db, isRepo, store, server,
-                   watching, gitWatched, changes, timer, reader>>
+                   watching, gitWatched, changes, timer, retry, reader>>
 
 WriteT3(r) ==
     /\ CanWrite /\ r \in Known
@@ -154,7 +167,7 @@ WriteT3(r) ==
     /\ pending' = IF watching THEN pending \cup {[w |-> "t3", r |-> "*"]}
                               ELSE pending
     /\ UNCHANGED <<file, commits, refs, isRepo, store, server,
-                   watching, gitWatched, changes, timer, reader>>
+                   watching, gitWatched, changes, timer, retry, reader>>
 
 \* The agent runs `git init` in the folder it works in. The tool result is
 \* one more line in its transcript.
@@ -165,7 +178,7 @@ GitInit(r) ==
     /\ pending' = IF watching THEN pending \cup {[w |-> "claude", r |-> r]}
                               ELSE pending
     /\ UNCHANGED <<commits, refs, t3db, writes, store, server,
-                   watching, gitWatched, changes, timer, reader>>
+                   watching, gitWatched, changes, timer, retry, reader>>
 
 -----------------------------------------------------------------------------
 (* src/watch.ts                                                            *)
@@ -184,7 +197,7 @@ Deliver(e) ==
                    [] OTHER          -> [changes EXCEPT !.all = @ \cup {"t3"}]
        IN /\ changes' = ch
           /\ timer' = Schedule(ch)
-    /\ UNCHANGED <<world, store, server, watching, gitWatched, reader>>
+    /\ UNCHANGED <<world, store, server, watching, gitWatched, retry, reader>>
 
 \* flush(): timer = null; return while a read runs; else swap `changes` for
 \* an empty set and start read(batch).
@@ -196,21 +209,22 @@ Flush ==
          ELSE /\ batch' = changes
               /\ changes' = NoChanges
               /\ phase' = "route"
-    /\ UNCHANGED <<world, store, server, watching, gitWatched, pending,
-                   claudeRoots, found, todo, seen, stamp, changed, failures>>
+    /\ UNCHANGED <<world, store, server, watching, gitWatched, pending, retry,
+                   claudeRoots, found, todo, seen, stamp, changed, failures, failed>>
 
 \* read() up to `if (found.size > 0)`: give each changed source to the repos
 \* it belongs to. claudeFolderRoots caches mainRepoRoot(cwd) per project
-\* folder, null included, and falls back to known repos whose slug matches.
-\* One step: each folder's lookup reads only that folder's state.
+\* folder when it finds a root, and falls back to known repos whose slug
+\* matches. A folder outside any repo stays unset. One step: each folder's
+\* lookup reads only that folder's state.
 Route ==
     /\ phase = "route"
     /\ LET cache == [r \in Repos |->
                        IF r \in batch.claude /\ claudeRoots[r] = "unset"
-                         THEN IF isRepo[r] THEN "root" ELSE "null"
+                         THEN IF isRepo[r] THEN "root" ELSE NotARepo
                          ELSE claudeRoots[r]]
            hits == {r \in batch.claude : cache[r] = "root" \/ r \in known}
-           wants(r) == (IF "t3" \in batch.all THEN {"t3"} ELSE {})
+           wants(r) == {s \in {"t3", "claude"} : s \in batch.all}
                        \cup (IF r \in hits THEN {"claude"} ELSE {})
                        \cup (IF r \in batch.git THEN {"git"} ELSE {})
            newRoots == (hits \cup batch.git) \ known
@@ -220,7 +234,7 @@ Route ==
                         IF r \in known THEN Steps(wants(r), TRUE) ELSE <<>>]
           /\ phase' = IF newRoots # {} THEN "load" ELSE "ingest"
     /\ UNCHANGED <<world, store, server, watcher, batch, seen, stamp, changed,
-                   failures>>
+                   failures, failed>>
 
 \* `context.repos = await loadRepos([...known, ...found])` reads every repo's
 \* refs, then each new repo gets every source and watchRepo(root). One step:
@@ -235,25 +249,37 @@ Load ==
     /\ gitWatched' = gitWatched \cup found
     /\ todo' = [r \in Repos |-> IF r \in found THEN Steps(Sources, TRUE) ELSE todo[r]]
     /\ phase' = "ingest"
-    /\ UNCHANGED <<world, store, watching, pending, changes, timer,
-                   batch, claudeRoots, found, seen, stamp, changed, failures>>
+    /\ UNCHANGED <<world, store, watching, pending, changes, timer, retry,
+                   batch, claudeRoots, found, seen, stamp, changed, failures, failed>>
 
 -----------------------------------------------------------------------------
 (* src/ingest.ts ingest and the adapters. Repos run concurrently           *)
 (* (Promise.all), so steps of different repos interleave.                  *)
+
+\* unread() in watch.ts: read a failed git source again for its repo, and
+\* any other source for every known repo.
+Again(c, r, src) ==
+    IF src = "git" THEN [c EXCEPT !.git = @ \cup {r}]
+                   ELSE [c EXCEPT !.all = @ \cup {src}]
+
+Merge(a, b) ==
+    [claude |-> a.claude \cup b.claude, git |-> a.git \cup b.git,
+     all |-> a.all \cup b.all]
 
 At(r, step) == Ingesting /\ todo[r] # <<>> /\ Head(todo[r]) = step
 Advance(r) == todo' = [todo EXCEPT ![r] = Tail(@)]
 
 \* adapter.read sees the source at one instant. It may throw instead; ingest
 \* then reports the error and skips the adapter's store.write, cursor too.
-\* `left` counts the adapter's steps from this one on.
-AdapterRead(r, value, left) ==
+\* `left` counts the adapter's steps from this one on. A throw also adds
+\* the source to what read() returns, through unread() in watch.ts.
+AdapterRead(r, src, value, left) ==
     /\ \/ /\ seen' = [seen EXCEPT ![r] = value]
           /\ Advance(r)
-          /\ UNCHANGED failures
+          /\ UNCHANGED <<failures, failed>>
        \/ /\ failures < MaxFailures
           /\ failures' = failures + 1
+          /\ failed' = Again(failed, r, src)
           /\ todo' = [todo EXCEPT ![r] = SubSeq(@, left + 1, Len(@))]
           /\ UNCHANGED seen
     /\ UNCHANGED <<world, store, server, watcher, phase, batch, claudeRoots,
@@ -272,20 +298,20 @@ StoreWrite(r, src) ==
        /\ Advance(r)
 
 \* git adapter: `git log --branches --remotes --tags`, no cursor.
-GitLog(r) == At(r, "gitLog") /\ AdapterRead(r, commits[r], 2)
+GitLog(r) == At(r, "gitLog") /\ AdapterRead(r, "git", commits[r], 2)
 GitWrite(r) ==
     /\ At(r, "gitWrite")
     /\ StoreWrite(r, "git")
     /\ UNCHANGED <<world, cursor, known, ctxRefs, watcher, phase, batch,
-                   claudeRoots, found, stamp, failures>>
+                   claudeRoots, found, stamp, failures, failed>>
 
 \* t3 adapter: reads the database whole, no cursor.
-T3Read(r) == At(r, "t3Read") /\ AdapterRead(r, t3db[r], 2)
+T3Read(r) == At(r, "t3Read") /\ AdapterRead(r, "t3", t3db[r], 2)
 T3Write(r) ==
     /\ At(r, "t3Write")
     /\ StoreWrite(r, "t3")
     /\ UNCHANGED <<world, cursor, known, ctxRefs, watcher, phase, batch,
-                   claudeRoots, found, stamp, failures>>
+                   claudeRoots, found, stamp, failures, failed>>
 
 \* claude adapter: fs.statSync each transcript, skip it when the stamp equals
 \* the cursor's, else readTranscript; the cursor stores the stat taken before
@@ -297,8 +323,8 @@ ClaudeStat(r) ==
          THEN todo' = [todo EXCEPT ![r] = Tail(Tail(@))]
          ELSE Advance(r)
     /\ UNCHANGED <<world, store, server, watcher, phase, batch, claudeRoots,
-                   found, seen, changed, failures>>
-ClaudeRead(r) == At(r, "claudeRead") /\ AdapterRead(r, file[r], 2)
+                   found, seen, changed, failures, failed>>
+ClaudeRead(r) == At(r, "claudeRead") /\ AdapterRead(r, "claude", file[r], 2)
 CursorStamp(r) == stamp[r]
 ClaudeWrite(r) ==
     /\ At(r, "claudeWrite")
@@ -306,7 +332,7 @@ ClaudeWrite(r) ==
     /\ cursor' = [cursor EXCEPT ![r] = CursorStamp(r)]
     /\ stamp' = [stamp EXCEPT ![r] = 0]
     /\ UNCHANGED <<world, known, ctxRefs, watcher, phase, batch, claudeRoots,
-                   found, failures>>
+                   found, failures, failed>>
 
 \* read(): readRefs(root), then replace the repo's refs in context.repos when
 \* JSON.stringify differs (refsMoved).
@@ -315,7 +341,7 @@ RefsRead(r) ==
     /\ seen' = [seen EXCEPT ![r] = refs[r]]
     /\ Advance(r)
     /\ UNCHANGED <<world, store, server, watcher, phase, batch, claudeRoots,
-                   found, stamp, changed, failures>>
+                   found, stamp, changed, failures, failed>>
 RefsUpdate(r) ==
     /\ At(r, "refsUpdate")
     /\ IF seen[r] # ctxRefs[r]
@@ -326,12 +352,15 @@ RefsUpdate(r) ==
     /\ seen' = [seen EXCEPT ![r] = 0]
     /\ Advance(r)
     /\ UNCHANGED <<world, store, known, watcher, phase, batch, claudeRoots,
-                   found, stamp, failures>>
+                   found, stamp, failures, failed>>
 
 \* The end of read(): a `repos` message when it found repos, a `repo` message
 \* for each other changed repo. Then flush's .catch and .finally run before
-\* any other callback: running = null; schedule().
+\* any other callback: retryLater(failed), then running = null; schedule().
+\* The startup read ends the same way, through track().
 ScheduleAfterRead == Schedule(changes)
+\* retryLater keeps what a read failed on for the retry timer.
+Retried(f) == f
 Publish ==
     /\ phase = "ingest"
     /\ \A r \in Repos : todo[r] = <<>>
@@ -341,30 +370,39 @@ Publish ==
     /\ found' = {}
     /\ changed' = {}
     /\ timer' = ScheduleAfterRead
+    /\ retry' = Merge(retry, Retried(failed))
+    /\ failed' = NoChanges
     /\ UNCHANGED <<world, store, known, ctxRefs, watching, gitWatched, pending,
                    changes, claudeRoots, todo, seen, stamp, failures>>
 
 -----------------------------------------------------------------------------
-(* cli.ts serve after ingestAndReport.                                     *)
+(* The end of watchSources' startup read.                                 *)
 
 \* `loadRepos(roots, mapsDir)` reads each repo's refs into context.repos.
+\* Then the startup's .finally: running = null; schedule(). `serve` starts
+\* its server once `ready` resolves, so pages that open fetch current state.
+\* The watchers are already registered; Mutants.tla registers them here.
 StartLoad ==
     /\ phase = "startIngest"
     /\ \A r \in Repos : todo[r] = <<>>
     /\ ctxRefs' = [r \in Repos |-> IF r \in Known THEN refs[r] ELSE ctxRefs[r]]
-    /\ phase' = "startWatch"
-    /\ UNCHANGED <<world, store, known, stale, watcher, batch, claudeRoots,
-                   found, todo, seen, stamp, changed, failures>>
-
-\* startServer, then watchSources registers its watchers and watchRepo for
-\* each known repo. Pages that open from here on fetch current state.
-StartWatch ==
-    /\ phase = "startWatch"
     /\ watching' = TRUE
-    /\ gitWatched' = Known
+    /\ gitWatched' = gitWatched \cup Known
     /\ phase' = "idle"
-    /\ UNCHANGED <<world, store, server, pending, changes, timer, batch,
+    /\ timer' = ScheduleAfterRead
+    /\ retry' = Merge(retry, Retried(failed))
+    /\ failed' = NoChanges
+    /\ UNCHANGED <<world, store, known, stale, pending, changes, batch,
                    claudeRoots, found, todo, seen, stamp, changed, failures>>
+
+\* retryTimer fires: what failed joins `changes`, then schedule(). Time is
+\* not modeled, so neither is the doubling wait between retries.
+Retry ==
+    /\ retry # NoChanges
+    /\ changes' = Merge(changes, retry)
+    /\ retry' = NoChanges
+    /\ timer' = Schedule(changes')
+    /\ UNCHANGED <<world, store, server, watching, gitWatched, pending, reader>>
 
 -----------------------------------------------------------------------------
 
@@ -383,7 +421,7 @@ IngestNext ==
 ProcessNext ==
     \/ \E e \in Events : Deliver(e)
     \/ Flush \/ Route \/ Load \/ IngestNext \/ Publish
-    \/ StartLoad \/ StartWatch
+    \/ StartLoad \/ Retry
 
 Next == AgentNext \/ ProcessNext
 
@@ -396,7 +434,7 @@ TypeOK ==
     /\ file \in [Repos -> 0..MaxWrites + 1]
     /\ cursor \in [Repos -> 0..MaxWrites + 1]
     /\ pending \subseteq Events
-    /\ phase \in {"startIngest", "startWatch", "idle", "route", "load", "ingest"}
+    /\ phase \in {"startIngest", "idle", "route", "load", "ingest"}
     /\ known \subseteq Repos
     /\ stale \subseteq Repos
     /\ claudeRoots \in [Repos -> {"unset", "null", "root"}]

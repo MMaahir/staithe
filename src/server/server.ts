@@ -1,6 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { createEventHub, type EventHub } from "./events.ts";
+import type { EventHub } from "./events.ts";
 import { BadRequest, type Context, type Reply, routes } from "./routes.ts";
 import { staticFile, UI_DIST } from "./static.ts";
 
@@ -34,9 +34,9 @@ function dispatch(context: Context, method: string, rawUrl: string): Reply {
 /** Serves the JSON API under /api, change messages at /api/events, and the built UI at every other path, on localhost. Port 0 picks a free port. */
 export function startServer(
 	context: Context,
+	events: EventHub,
 	port: number,
-): Promise<{ url: string; server: http.Server; events: EventHub }> {
-	const events = createEventHub();
+): Promise<{ url: string; server: http.Server }> {
 	const server = http.createServer((req, res) => {
 		const sendJson = ({ status, body }: Reply) => {
 			res.writeHead(status, {
@@ -76,7 +76,7 @@ export function startServer(
 		server.once("error", reject);
 		server.listen(port, "127.0.0.1", () => {
 			const { port: bound } = server.address() as AddressInfo;
-			resolve({ url: `http://127.0.0.1:${bound}`, server, events });
+			resolve({ url: `http://127.0.0.1:${bound}`, server });
 		});
 	});
 }

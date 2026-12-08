@@ -12,7 +12,7 @@ const TLA_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VER
 const TLA_SHA256 =
 	"936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
 // The commit whose covered code the model was last confirmed against.
-const SYNC_COMMIT = "abd010b2576cd3cf754c6645df2b570f4816602d";
+const SYNC_COMMIT = "eff9c811632aba156657146261e84ca33db8393f";
 
 // Each config, and what TLC must report for it: "pass" or the property that
 // breaks. A finding is a break in the current code; a mutant is a broken
@@ -20,18 +20,33 @@ const SYNC_COMMIT = "abd010b2576cd3cf754c6645df2b570f4816602d";
 const runs = [
 	{ cfg: "live.cfg", expect: "pass", why: "live refresh after serve starts" },
 	{ cfg: "live-two-repos.cfg", expect: "pass", why: "two known repos" },
-	{ cfg: "startup.cfg", expect: "LiveRefresh", why: "finding F1" },
-	{ cfg: "new-repo.cfg", expect: "LiveRefresh", why: "finding F2" },
-	{ cfg: "read-fails.cfg", expect: "LiveRefresh", why: "finding F3" },
+	{ cfg: "startup.cfg", expect: "pass", why: "writes while serve starts" },
+	{ cfg: "new-repo.cfg", expect: "pass", why: "git init after a first line" },
+	{ cfg: "read-fails.cfg", expect: "pass", why: "one adapter read throws" },
 	{
 		cfg: "mutant-no-reschedule.cfg",
 		expect: "ChangesScheduled",
-		why: "mutant: no schedule() in .finally",
+		why: "mutant: no schedule() in track's .finally",
 	},
 	{
 		cfg: "mutant-stamp-after-read.cfg",
 		expect: "CursorNeverAhead",
 		why: "mutant: stamp after readTranscript",
+	},
+	{
+		cfg: "mutant-watch-after-start.cfg",
+		expect: "LiveRefresh",
+		why: "mutant: watchers after the startup read",
+	},
+	{
+		cfg: "mutant-cache-null.cfg",
+		expect: "LiveRefresh",
+		why: "mutant: cache a folder outside any repo",
+	},
+	{
+		cfg: "mutant-no-retry.cfg",
+		expect: "LiveRefresh",
+		why: "mutant: drop what a read failed on",
 	},
 ] as const;
 
@@ -69,29 +84,83 @@ const facts: {
 		file: "src/watch.ts",
 		model: "Flush, Publish",
 		claim:
-			"flush returns while a read runs, swaps `changes` before read(batch), and .finally calls schedule()",
+			"flush returns while a read runs, swaps `changes` before read(batch), and track's .finally calls schedule() after retryLater",
 		parts: [
 			/function flush\(\): void \{/,
 			/timer = null;/,
 			/if \(running !== null \|\| closed\) return;/,
 			/const batch = changes;/,
 			/changes = noChanges\(\);/,
-			/running = read\(batch\)/,
-			/\.finally\(\(\) => \{/,
+			/track\(/,
+			/read\(batch\)\.catch\(/,
+			/return batch;/,
+			/function track\(work: Promise<Changes>\): void \{/,
+			/running = work\.then\(retryLater\)\.finally\(\(\) => \{/,
 			/running = null;/,
 			/schedule\(\);/,
 		],
 	},
 	{
 		file: "src/watch.ts",
+		model: "Publish, StartLoad, Retry",
+		claim:
+			"retryLater keeps what a read failed on, and its timer adds it to `changes`, then calls schedule()",
+		parts: [
+			/function retryLater\(failed: Changes\): void \{/,
+			/addAll\(retry, failed\);/,
+			/retryTimer = setTimeout\(/,
+			/retryTimer = null;/,
+			/addAll\(changes, retry\);/,
+			/retry = noChanges\(\);/,
+			/schedule\(\);/,
+		],
+	},
+	{
+		file: "src/watch.ts",
+		model: "AdapterRead (Again)",
+		claim:
+			"unread reads a failed git source again for its repo and any other source for every known repo, and read() returns it",
+		parts: [
+			/function unread\(reports: readonly IngestReport\[\]\): Changes \{/,
+			/if \(report\.ok \|\| report\.source === "github"\) continue;/,
+			/else if \(report\.source === "git"\) again\.git\.add\(report\.repo\);/,
+			/else again\.all\.add\(report\.source\);/,
+		],
+	},
+	{
+		file: "src/watch.ts",
+		model: "AdapterRead, Publish",
+		claim: "read() collects each failed report and returns unread() of them",
+		parts: [
+			/if \(!report\.ok\) \{/,
+			/failed\.push\(report\);/,
+			/const again = unread\(failed\);/,
+			/return again;/,
+		],
+		window: 1500,
+	},
+	{
+		file: "src/watch.ts",
 		model: "Route",
 		claim:
-			"claudeFolderRoots caches mainRepoRoot per folder, null included, then falls back to known repos",
+			"rootOf caches mainRepoRoot only when it finds a root, so a folder outside any repo is looked up again",
+		parts: [
+			/async function rootOf\(/,
+			/const cached = cache\.get\(key\);/,
+			/if \(cached !== undefined\) return cached;/,
+			/const root = dir === null \? null : await mainRepoRoot\(dir\);/,
+			/if \(root !== null\) cache\.set\(key, root\);/,
+		],
+	},
+	{
+		file: "src/watch.ts",
+		model: "Route",
+		claim:
+			"claudeFolderRoots takes a project folder's root from rootOf, then falls back to known repos",
 		parts: [
 			/async function claudeFolderRoots\(/,
-			/if \(!claudeRoots\.has\(folder\)\) \{/,
-			/claudeRoots\.set\(folder, await mainRepoRoot\(cwd\)\);/,
-			/if \(root !== undefined && root !== null\) return \[root\];/,
+			/const root = await rootOf\(claudeRoots, folder, \(\) => claudeCwd\(file\)\);/,
+			/if \(root !== null\) return \[root\];/,
 			/return context\.repos/,
 		],
 	},
@@ -140,9 +209,21 @@ const facts: {
 		parts: [
 			/watch\(dirs\.claudeProjects, true,/,
 			/watch\(path\.dirname\(dirs\.t3Database\), false,/,
-			/for \(const \{ root \} of context\.repos\) watchRepo\(root\);/,
+			/for \(const root of roots\) watchRepo\(root\);/,
 		],
 		window: 1200,
+	},
+	{
+		file: "src/watch.ts",
+		model: "Init (StartAtServe), StartLoad",
+		claim:
+			"after its watchers, watchSources reads every root, then loadRepos, as the running read through track()",
+		parts: [
+			/for \(const root of roots\) watchRepo\(root\);/,
+			/const ready = ingest\(context\.store, roots, adapters\)/,
+			/context\.repos = await loadRepos\(roots, mapsDir\);/,
+			/track\(ready\.then\(unread, noChanges\)\);/,
+		],
 	},
 	{
 		file: "src/ingest.ts",
@@ -250,14 +331,13 @@ const facts: {
 	},
 	{
 		file: "src/cli.ts",
-		model: "Init (StartAtServe), StartLoad, StartWatch",
+		model: "Init (StartAtServe), StartLoad",
 		claim:
-			"serve ingests, loads repos, starts the server, then registers watchers",
+			"serve starts watchSources, waits for its startup read, then starts the server",
 		parts: [
-			/await ingestAndReport\(values\.index, roots\)/,
-			/await loadRepos\(roots, mapsDir\)/,
-			/await startServer\(context, port\)/,
-			/watchSources\(\{ context, hub: events, mapsDir \}\)/,
+			/watchSources\(\{ context, hub: events, mapsDir, roots \}\)/,
+			/await report\(watcher\.ready/,
+			/await startServer\(context, events, port\)/,
 		],
 	},
 ];
