@@ -265,10 +265,12 @@ function copiedFromParent(messageId: string | null, forkId: string): boolean {
 	return uuid < forkId;
 }
 
-// Codex adds AGENTS.md, environment, and instruction blocks as user messages.
-// The tags Codex wraps the context it adds to a user message in.
-const injectedTag =
-	/^<(environment_context|user_instructions|turn_aborted)>[\s\S]*<\/\1>$/;
+// Codex adds AGENTS.md, environment, instruction, skill and app blocks as
+// user messages, each one whole message wrapped in one tag. Codex names
+// these tags in snake_case (environment_context, turn_aborted,
+// external_codex_apps_open_page), except <skill>. A user's own one-word tag,
+// such as <button>Save</button>, stays a prompt.
+const injectedTag = /^<([a-z]+(?:_[a-z]+)+|skill)>[\s\S]*<\/\1>$/;
 
 function isInjected(text: string): boolean {
 	const t = text.trim();
