@@ -33,7 +33,6 @@ type Load =
 	| { status: "error"; error: string }
 	| { status: "ok"; repoId: string; data: RepoData; layout: Layout | null };
 
-// The command that writes the map file Staithe reads for this repo.
 function windowLabel(days: number | null): string {
 	return days === null ? "all time" : `the last ${days} days`;
 }

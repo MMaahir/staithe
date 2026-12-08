@@ -30,7 +30,6 @@ const day = new Intl.DateTimeFormat(undefined, {
 
 const count = new Intl.NumberFormat();
 
-// The command that writes the map file Staithe reads for this repo.
 // The command that writes this repo's map. `--out` appears only when the map
 // lives outside the repo, as it does under `staithe serve --maps`.
 export function inferCommand(
